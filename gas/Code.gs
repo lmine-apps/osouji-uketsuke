@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v2';
+var VERSION = 'osouji-uketsuke v3';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -125,39 +125,81 @@ function ss_() {
   var id = prop_('SHEET_ID'); if (!id) throw new Error('スプレッドシートがまだありません。setup を実行してください。');
   return SpreadsheetApp.openById(id);
 }
+// お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
+// 店舗・メニュー・オプション・管理者は共通で1枚。
+var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド'];
 function sheetDb_() {
-  var ss = ss_(), cache = {};
-  function load(t) {
-    if (cache[t]) return cache[t];
-    var sh = ss.getSheetByName(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
+  var ss = ss_(), cache = {}, stores = null;
+  function read(sh) {
     var last = sh.getLastRow(), cols = sh.getLastColumn();
-    var v = last >= 1 ? sh.getRange(1, 1, last, cols).getDisplayValues() : [[]];
-    var head = v[0], rows = [];
+    var v = last >= 1 && cols >= 1 ? sh.getRange(1, 1, last, cols).getDisplayValues() : [[]];
+    var p = { sh: sh, head: v[0].slice(), rows: [] };
     for (var i = 1; i < v.length; i++) {
       if (!v[i][0]) continue;
-      var o = { _row: i + 1 }; head.forEach(function (h, c) { if (h) o[h] = v[i][c]; }); rows.push(o);
+      var o = { _row: i + 1 }; p.head.forEach(function (h, c) { if (h) o[h] = v[i][c]; });
+      Object.defineProperty(o, '_p', { value: p, enumerable: false }); // どのシートの行かを覚える（返す値には出さない）
+      p.rows.push(o);
     }
-    return (cache[t] = { sh: sh, head: head, rows: rows });
+    return p;
+  }
+  function makeTab(name, t) {
+    var sh = ss.insertSheet(name, ss.getNumSheets()), head = Core.TABLES[t];
+    sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
+    sh.setFrozenRows(1);
+    return sh;
+  }
+  function appendRow(p, o) {
+    var row = p.sh.getLastRow() + 1;
+    var vals = p.head.map(function (h) { return o[h] == null ? '' : String(o[h]); });
+    p.sh.getRange(row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]);
+    var copy = { _row: row }; p.head.forEach(function (h, c) { if (h) copy[h] = vals[c]; });
+    Object.defineProperty(copy, '_p', { value: p, enumerable: false });
+    p.rows.push(copy);
+    return copy;
+  }
+  function storeList() {
+    if (!stores) stores = load('店舗').rows.map(function (s) { return { id: s.id, label: String(s['店舗名'] || '').replace(/^おそうじ本舗[\s　]*/, '') || s.id }; });
+    return stores;
+  }
+  function load(t) {
+    if (cache[t]) return cache[t];
+    if (SPLIT_.indexOf(t) < 0) {
+      var sh = ss.getSheetByName(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
+      var one = read(sh);
+      return (cache[t] = { split: false, parts: { '': one }, rows: one.rows });
+    }
+    var parts = {}, list = storeList();
+    list.forEach(function (s) { var name = s.label + '｜' + t; parts[s.id] = read(ss.getSheetByName(name) || makeTab(name, t)); });
+    var old = ss.getSheetByName(t);
+    if (old) { // 以前は1枚にまとめていた。残っていれば店舗ごとのシートへ移す
+      var left = 0;
+      read(old).rows.forEach(function (r) { var p = parts[r['店舗']]; if (p) appendRow(p, r); else left++; });
+      if (left) old.setName(t + '（旧）'); else ss.deleteSheet(old);
+    }
+    var rows = []; list.forEach(function (s) { rows = rows.concat(parts[s.id].rows); });
+    return (cache[t] = { split: true, parts: parts, rows: rows });
   }
   return {
     all: function (t) { return load(t).rows; },
     add: function (t, o) {
-      var d = load(t), row = d.sh.getLastRow() + 1;
-      var vals = d.head.map(function (h) { return o[h] == null ? '' : String(o[h]); });
-      d.sh.getRange(row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]);
-      var copy = { _row: row }; d.head.forEach(function (h, c) { if (h) copy[h] = vals[c]; }); d.rows.push(copy);
+      var d = load(t), p = d.parts[d.split ? o['店舗'] : ''];
+      if (!p) throw new Error('店舗「' + o['店舗'] + '」のシートがありません。');
+      var copy = appendRow(p, o);
+      if (d.split) d.rows.push(copy);
     },
     set: function (t, id, patch) {
       var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+      var p = r._p;
       Object.keys(patch).forEach(function (k) {
-        var c = d.head.indexOf(k);
+        var c = p.head.indexOf(k);
         if (c < 0) { // あとから増えた列は、見出しを足してから書く
           if (!Core.TABLES[t] || Core.TABLES[t].indexOf(k) < 0) return;
-          c = d.head.length; d.head.push(k);
-          d.sh.getRange(1, c + 1).setNumberFormat('@').setValue(k).setFontWeight('bold').setBackground('#BBDCF9');
+          c = p.head.length; p.head.push(k);
+          p.sh.getRange(1, c + 1).setNumberFormat('@').setValue(k).setFontWeight('bold').setBackground('#BBDCF9');
         }
         var val = patch[k] == null ? '' : String(patch[k]);
-        d.sh.getRange(r._row, c + 1).setNumberFormat('@').setValue(val); r[k] = val;
+        p.sh.getRange(r._row, c + 1).setNumberFormat('@').setValue(val); r[k] = val;
       });
     }
   };
@@ -174,6 +216,7 @@ function setup() {
   }
   var fresh = !ss.getSheetByName('店舗');
   Object.keys(Core.TABLES).forEach(function (t) {
+    if (SPLIT_.indexOf(t) >= 0) return; // 店舗ごとのシートは、あとで sheetDb_ が作る
     var sh = ss.getSheetByName(t) || ss.insertSheet(t), head = Core.TABLES[t];
     sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
@@ -183,6 +226,7 @@ function setup() {
     var pass = String(Math.floor(100000 + Math.random() * 900000)); // 管理アプリのパスコード（管理者シートで変えられる）
     Core.seed(sheetDb_(), pass);
   }
+  var db = sheetDb_(); SPLIT_.forEach(function (t) { db.all(t); }); // 店舗ごとのシートを用意（古い1枚のシートがあれば中身を移す）
   var first = ss.getSheetByName('シート1'); if (first && ss.getSheets().length > 1) ss.deleteSheet(first);
   console.log('シートを用意しました: ' + ss.getUrl() + '　パスコードは「管理者」シートにあります。');
 }
