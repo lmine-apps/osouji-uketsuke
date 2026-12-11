@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#005bac">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="おそうじ管理">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>おそうじ受付 管理</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=6">
+</head>
+<body>
+<div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
+
+<!-- ログイン -->
+<main class="wrap hidden" id="login">
+  <div class="card" style="margin-top:40px">
+    <h2>管理アプリ</h2>
+    <label class="f" for="pass">パスコード</label>
+    <input type="password" id="pass" inputmode="numeric" autocomplete="current-password">
+    <div class="row"><button class="btn primary big" id="loginBtn">ひらく</button></div>
+  </div>
+</main>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="ohead"><div class="brand">受付 管理</div><button class="btn ghost sm" id="refresh">更新</button></div>
+    <div class="seg" id="stores"></div>
+  </header>
+  <main class="wrap wide">
+    <section id="t-orders">
+      <div class="chips" id="filters"></div>
+      <div id="orders"></div>
+    </section>
+    <section id="t-customers" class="hidden">
+      <input type="text" id="search" placeholder="名前・電話・LINE名でさがす" style="margin-bottom:12px">
+      <div id="customers"></div>
+    </section>
+    <section id="t-coupons" class="hidden">
+      <div class="card">
+        <h2>URLで配るクーポンを作る</h2>
+        <p class="note">作るとURLができます。LINEのメッセージにURLを入れて送ると、ひらいたお客様のLINE（UID）に結びついてクーポンが届きます。1人1回だけ受け取れます。</p>
+        <div id="giftForm"></div>
+      </div>
+      <div class="card"><h2>URLで配っているクーポン</h2><div id="gifts"></div></div>
+      <div class="card">
+        <h2>この店舗の全員にクーポンを配る</h2>
+        <div id="issueAll"></div>
+      </div>
+      <div class="card"><h2>発行したクーポン</h2><div id="couponAll"></div></div>
+    </section>
+    <section id="t-menus" class="hidden">
+      <div class="lead">ここで変えた内容は、お客様の申込画面にすぐ反映されます。料金は<b>税込</b>で入れてください。消す代わりに「公開しない」にできます。</div>
+      <div id="menuList"></div>
+      <div class="card"><h2>メニューを追加</h2><div id="menuNew"></div></div>
+    </section>
+    <section id="t-settings" class="hidden">
+      <div class="lead">この画面とメニュータブで、オーナー様ご自身で内容を変えられます。保存すると、お客様の画面にすぐ反映されます（いま見ている店舗の設定です）。</div>
+      <div class="card">
+        <h2>店舗の表示</h2>
+        <label class="f" for="sNote">申込画面の上に出す案内文</label><textarea id="sNote"></textarea>
+        <label class="f" for="sTel">店舗の電話番号</label><input type="tel" id="sTel" inputmode="tel">
+        <label class="chk"><input type="checkbox" id="sNoticeOn">メニューの上に「通常料金です」の注意書きを出す</label>
+        <label class="f" for="sNotice">注意書きの文</label><textarea id="sNotice"></textarea>
+        <label class="f" for="warnDays">クーポン期限のお知らせ（お客様の画面の上に残り時間を出す）</label><select id="warnDays"></select>
+        <div class="row"><button class="btn primary" id="storeSave">店舗の表示を保存</button></div>
+      </div>
+      <div class="card">
+        <h2>パスコードの変更</h2>
+        <div class="inline"><input type="password" id="newPass" autocomplete="new-password" placeholder="新しいパスコード（英数字4文字以上）"><button class="btn ghost" id="passSave">変更する</button></div>
+      </div>
+      <div class="card">
+        <h2>受け取る通知</h2>
+        <table class="pref"><thead><tr><th>できごと</th><th>LINE</th><th>プッシュ</th></tr></thead><tbody id="prefs"></tbody></table>
+        <p class="note" style="margin-top:8px">自分の分だけの設定です。ほかの人には影響しません。</p>
+      </div>
+      <div class="card"><h2>LINEで受け取る</h2><div id="lineState"></div>
+        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗の通知先として登録されます。</p></div>
+      <div class="card"><h2>プッシュ通知で受け取る</h2><div id="pushState"></div>
+        <p class="note" style="margin-top:8px">iPhoneは、共有ボタン →「ホーム画面に追加」で置いたアプリから開いたときだけ登録できます。</p></div>
+      <div class="card" id="mockTools"></div>
+      <div class="row"><button class="btn ghost" id="logout">ログアウト</button></div>
+    </section>
+  </main>
+  <nav class="nav">
+    <button data-t="orders" class="on"><span class="ic">📋</span>受付</button>
+    <button data-t="customers"><span class="ic">👤</span>お客様</button>
+    <button data-t="coupons"><span class="ic">🎟</span>クーポン</button>
+    <button data-t="menus"><span class="ic">🧾</span>メニュー</button>
+    <button data-t="settings"><span class="ic">🔔</span>設定</button>
+  </nav>
+</div>
+
+<script src="config.js?v=6"></script>
+<script src="core.js?v=6"></script>
+<script src="common.js?v=6"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
+  var KEY = 'osouji_admin_key', key = '', D = null, store = '', filter = 'open', openCust = '';
+  try { key = localStorage.getItem(KEY) || ''; store = localStorage.getItem('osouji_admin_store') || ''; } catch (e) {}
+  if (q.get('store')) store = q.get('store');
+  if (mock) $('#mockbar').classList.remove('hidden');
+
+  function call(action, data) { return api(action, Object.assign({ key: key }, data || {})); }
+  function stClass(s) { return { '仮受付': 'new', '日程確定': 'fix', '作業完了': 'done', 'キャンセル': 'cancel' }[s] || ''; }
+  function liveCoupons(uid) { return D.coupons.filter(function (c) { return c.uid === uid && c['状態'] === '未使用' && (!c['有効期限'] || c['有効期限'] >= D.today); }); }
+
+  /* ---------- 読み込み ---------- */
+  async function load() {
+    D = await call('adminData', { store: store });
+    store = D.store; try { localStorage.setItem('osouji_admin_store', store); } catch (e) {}
+    $('#stores').innerHTML = D.stores.map(function (s) { return '<button data-s="' + esc(s.id) + '" class="' + (s.id === store ? 'on' : '') + '">' + esc(s.name.replace('おそうじ本舗', '').trim()) + '</button>'; }).join('');
+    renderOrders(); renderCustomers(); renderCoupons(); renderMenus(); renderSettings();
+  }
+  async function act(action, data, okMsg) {
+    try { await call(action, data); await load(); if (okMsg) toast(okMsg); return true; }
+    catch (err) { toast(err.message, 'err'); return false; }
+  }
+
+  /* ---------- 受付 ---------- */
+  var FILTERS = [['open', '対応中'], ['today', '本日の作業'], ['done', '完了'], ['cancel', 'キャンセル'], ['all', 'すべて']];
+  function renderOrders() {
+    var f = { open: function (o) { return o['状態'] === '仮受付' || o['状態'] === '日程確定'; }, today: function (o) { return o['作業日'] === D.today && o['状態'] !== 'キャンセル'; },
+      done: function (o) { return o['状態'] === '作業完了'; }, cancel: function (o) { return o['状態'] === 'キャンセル'; }, all: function () { return true; } };
+    $('#filters').innerHTML = FILTERS.map(function (x) { return '<button data-f="' + x[0] + '" class="' + (filter === x[0] ? 'on' : '') + '">' + x[1] + '（' + D.orders.filter(f[x[0]]).length + '）</button>'; }).join('');
+    var list = D.orders.filter(f[filter]);
+    $('#orders').innerHTML = list.length ? list.map(orderCard).join('') : '<div class="empty">該当する受付はありません。</div>';
+  }
+  function orderCard(o) {
+    var s = o['状態'], cps = liveCoupons(o.uid);
+    var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
+      '<dt>メニュー</dt><dd>' + esc(o['メニュー']) + '（目安 ' + yen(o['見積合計']) + ' 税込）</dd>';
+    if (o['作業日']) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o['作業日'])) + ' ' + esc(o['作業時間']) + '</b>' + (o['作業日'] === D.today ? '　<span class="badge new">本日</span>' : '') + '</dd>';
+    h += '<dt>希望曜日</dt><dd>' + (o['希望曜日'] ? esc(o['希望曜日']) : '未選択') + '（' + esc(o['希望時間帯']) + '）</dd>' +
+      '<dt>電話</dt><dd><a class="tel" href="tel:' + esc(o['電話']) + '">' + esc(o['電話']) + '</a></dd>' +
+      '<dt>住所</dt><dd>' + esc(o['住所']) + '</dd>' +
+      (o['作業住所'] ? '<dt>作業住所</dt><dd><b>' + esc(o['作業住所']) + '</b></dd>' : '') +
+      '<dt>駐車場</dt><dd>' + esc(o['駐車場'] || '—') + '</dd>' +
+      (o['メモ'] ? '<dt>要望</dt><dd>' + esc(o['メモ']) + '</dd>' : '') +
+      '<dt>LINE名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
+      (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
+      '<dt>受付</dt><dd>' + esc(o['受付日時']) + '</dd></dl>';
+    if (s === '仮受付' || s === '日程確定') {
+      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '仮受付' ? '日程を確定' : '日程を変更') + '</button></div>';
+    }
+    h += '<div class="row">';
+    if (s === '日程確定') h += '<button class="btn red" data-a="finish">作業終了</button>';
+    if (s === '作業完了') h += '<button class="btn ghost" data-a="unfinish">終了を取り消す</button>';
+    if (!o['使用クーポン'] && (s === '日程確定' || s === '作業完了')) cps.forEach(function (c) {
+      h += '<button class="btn orange" data-a="coupon" data-c="' + esc(c.id) + '" data-n="' + esc(c['クーポン名']) + '" data-y="' + esc(c['割引額']) + '">クーポン使用（' + esc(c['クーポン名']) + '）</button>';
+    });
+    if (o['使用クーポン']) h += '<button class="btn ghost" data-a="uncoupon">クーポン使用を取り消す</button>';
+    if (s === '仮受付' || s === '日程確定') h += '<button class="btn ghost" data-a="cancel">キャンセル</button>';
+    return h + '</div></div>';
+  }
+  $('#filters').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { filter = b.dataset.f; renderOrders(); } });
+  $('#orders').addEventListener('click', async function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    var card = b.closest('.card'), id = card.dataset.o, a = b.dataset.a;
+    if (a === 'date') return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: $('.t', card).value }, '日程を確定し、お客様へお知らせしました。');
+    if (a === 'finish') { if (await ask('作業終了にしますか？', '<p>次回リマインドのカウントが今日から始まります。</p>', '作業終了', true)) act('adminFinish', { orderId: id }, '作業終了にしました。'); return; }
+    if (a === 'unfinish') { if (await ask('終了を取り消しますか？', '<p>リマインドの予定も取り消します。</p>', '取り消す', true)) act('adminUnfinish', { orderId: id }, '取り消しました。'); return; }
+    if (a === 'coupon') { if (await ask('クーポンを使用済みにしますか？', '<p><b>' + esc(b.dataset.n) + '</b>（' + yen(b.dataset.y) + ' 引き）</p>', '使用済みにする', true)) act('adminUseCoupon', { orderId: id, couponId: b.dataset.c }, 'クーポンを使用済みにしました。'); return; }
+    if (a === 'uncoupon') { if (await ask('クーポン使用を取り消しますか？', '<p>クーポンは未使用に戻ります。</p>', '取り消す', true)) act('adminUndoCoupon', { orderId: id }, '取り消しました。'); return; }
+    if (a === 'cancel') { if (await ask('キャンセルにしますか？', '<p>お客様にもLINEでお知らせします。</p>', 'キャンセルにする', true)) act('adminCancel', { orderId: id }, 'キャンセルにしました。'); }
+  });
+
+  /* ---------- お客様 ---------- */
+  function issueForm(uid) {
+    return '<div class="inline" data-issue="' + esc(uid || '') + '"><input type="text" class="ct" placeholder="クーポン名（例 リピート割）"><input type="number" class="ca" placeholder="割引額（円）" inputmode="numeric"><input type="date" class="ce" title="有効期限（空なら期限なし）"><button class="btn orange" data-a="issue">発行する</button></div>';
+  }
+  function renderCustomers() {
+    var w = $('#search').value.trim();
+    var list = D.customers.filter(function (c) { return !w || (c['氏名'] + c['電話'] + c['LINE名']).indexOf(w) >= 0; });
+    $('#customers').innerHTML = list.length ? list.map(function (c) {
+      var os = D.orders.filter(function (o) { return o.uid === c.uid; }), cps = D.coupons.filter(function (x) { return x.uid === c.uid; });
+      var rs = D.reminders.filter(function (r) { return r.uid === c.uid && r['状態'] === '待機'; }), open = openCust === c.uid;
+      var h = '<div class="card" data-u="' + esc(c.uid) + '"><div class="ohead" data-a="toggle" style="cursor:pointer"><b>' + esc(c['氏名'] || '（お名前未登録）') + '</b><span class="note">LINE名：' + esc(c['LINE名'] || '—') + '　受付 ' + os.length + '件 ' + (open ? '▲' : '▼') + '</span></div>';
+      if (!open) return h + '</div>';
+      h += '<dl class="kv"><dt>電話</dt><dd>' + (c['電話'] ? '<a class="tel" href="tel:' + esc(c['電話']) + '">' + esc(c['電話']) + '</a>' : '—') + '</dd><dt>住所</dt><dd>' + esc(c['住所'] || '—') + '</dd><dt>UID</dt><dd class="note">' + esc(c.uid) + '</dd><dt>初回</dt><dd>' + esc(c['初回日時']) + '</dd></dl>';
+      h += '<div class="cat">履歴</div>' + (os.length ? os.map(function (o) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(jdate(o['作業日'] || o['受付日時'])) + '　' + esc(o['メニュー']) + '</span><span class="badge ' + stClass(o['状態']) + '">' + esc(o['状態']) + '</span></div>'; }).join('') : '<p class="note">まだありません。</p>');
+      if (rs.length) h += '<div class="cat">次回リマインド</div>' + rs.map(function (r) { return '<div>' + esc(jdate(r['予定日'])) + '　' + esc(r['メニュー名']) + '</div>'; }).join('');
+      h += '<div class="cat">クーポン</div>' + (cps.length ? cps.map(function (x) { return '<div class="ohead" style="padding:4px 0"><span>' + esc(x['クーポン名']) + '　' + yen(x['割引額']) + '</span><span class="badge ' + (x['状態'] === '未使用' ? 'fix' : 'cancel') + '">' + esc(x['状態']) + '</span></div>'; }).join('') : '<p class="note">持っていません。</p>');
+      return h + '<div class="cat">このお客様にクーポンを発行</div>' + issueForm(c.uid) + '</div>';
+    }).join('') : '<div class="empty">お客様がまだいません。</div>';
+  }
+  $('#search').addEventListener('input', renderCustomers);
+  $('#customers').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-a=toggle]'); if (t) { var u = t.closest('.card').dataset.u; openCust = openCust === u ? '' : u; return renderCustomers(); }
+    issueClick(e);
+  });
+  async function issueClick(e) {
+    var b = e.target.closest('button[data-a=issue]'); if (!b) return;
+    var box = b.closest('[data-issue]'), uid = box.dataset.issue;
+    if (!uid && !await ask('全員に配りますか？', '<p>この店舗のお客様全員に発行し、LINEでお知らせします。</p>', '配る')) return;
+    try { var r = await call('adminIssueCoupon', { store: store, uid: uid, title: $('.ct', box).value, amount: $('.ca', box).value, expires: $('.ce', box).value }); await load(); toast(r.count + '名に発行しました。'); }
+    catch (err) { toast(err.message, 'err'); }
+  }
+
+  /* ---------- クーポン ---------- */
+  function renderCoupons() {
+    renderGifts();
+    $('#issueAll').innerHTML = issueForm('');
+    var name = function (uid) { var c = D.customers.filter(function (x) { return x.uid === uid; })[0]; return c ? (c['氏名'] || c['LINE名'] || '—') : '—'; };
+    $('#couponAll').innerHTML = D.coupons.length ? D.coupons.map(function (c) {
+      return '<div class="ohead" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>' + esc(name(c.uid)) + ' 様　' + esc(c['クーポン名']) + '　' + yen(c['割引額']) + '<br><span class="note">' + (c['有効期限'] ? esc(jdate(c['有効期限'])) + 'まで' : '期限なし') + (c['使用日時'] ? '／' + esc(c['使用日時']) + ' ' + esc(c['使用者']) + 'が使用' : '') + '</span></span><span class="badge ' + (c['状態'] === '未使用' ? 'fix' : 'cancel') + '">' + esc(c['状態']) + '</span></div>';
+    }).join('') : '<div class="empty">まだ発行していません。</div>';
+  }
+  $('#t-coupons').addEventListener('click', issueClick);
+
+  /* ---------- URLで配るクーポン ---------- */
+  var openMenu = '';
+  function copy(text, msg) {
+    var done = function () { toast(msg || 'コピーしました。'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    fallback();
+    function fallback() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('コピーできませんでした。URLを長押ししてコピーしてください。', 'err'); } t.remove(); }
+  }
+  function giftUrls(g) {
+    var base = new URL(g['店舗'] + '/', location.href.split('?')[0]).href;
+    return { line: base + '?uid=[[uid]]&gift=' + g.id, direct: base + '?gift=' + g.id };
+  }
+  function giftTexts(g) {
+    var u = giftUrls(g), sn = (D.stores.filter(function (x) { return x.id === g['店舗']; })[0] || {}).name || '';
+    var body = (g['案内文'] || g['クーポン名'] + '（' + yen(g['割引額']) + ' 引き）をプレゼントします。') + '\n\n▼クーポンを受け取る\n';
+    return {
+      worker: '【クーポン配信のお願い】\n店舗：' + sn + '\nクーポン：' + g['クーポン名'] + '（' + yen(g['割引額']) + ' 引き）\n' +
+        (g['有効期限'] ? '有効期限：' + g['有効期限'] + '\n' : '') + '\n■ 送るメッセージ\n' + body + u.line + '\n\n※ URLの [[uid]] はそのままにしてください（プロラインがお客様ごとに置きかえます）',
+      friend: body + u.direct
+    };
+  }
+  function renderGifts() {
+    $('#giftForm').innerHTML = '<label class="f">クーポン名</label><input type="text" class="gt" placeholder="例 年末大掃除 1,000円引き">' +
+      '<div class="grid2"><div><label class="f">割引額（円）</label><input type="number" class="ga" inputmode="numeric"></div><div><label class="f">配る人数の上限</label><input type="number" class="gl" inputmode="numeric" placeholder="空＝上限なし"></div>' +
+      '<div><label class="f">クーポンの有効期限</label><input type="date" class="ge"></div><div><label class="f">受け取れる期限</label><input type="date" class="gu"></div></div>' +
+      '<label class="f">LINEで送るメッセージ</label><textarea class="gm" placeholder="例 いつもありがとうございます。年末の大掃除に使えるクーポンをお届けします。"></textarea>' +
+      '<div class="row"><button class="btn orange" data-a="giftCreate">クーポンを作ってURLを出す</button></div>';
+    $('#gifts').innerHTML = D.gifts.length ? D.gifts.map(function (g) {
+      var u = giftUrls(g), on = g['状態'] === '配布中';
+      return '<div class="gift' + (on ? '' : ' off') + '" data-g="' + esc(g.id) + '" style="padding:12px 0;border-bottom:1px solid var(--line)">' +
+        '<div class="ohead"><b>' + esc(g['クーポン名']) + '　' + yen(g['割引額']) + ' 引き</b><span class="badge ' + (on ? 'fix' : 'cancel') + '">' + esc(g['状態']) + '</span></div>' +
+        '<div class="note">受け取り ' + g.count + '名' + (g['上限数'] ? '／上限 ' + esc(g['上限数']) + '名' : '') + '　有効期限：' + (g['有効期限'] ? esc(jdate(g['有効期限'])) : 'なし') + '　受け取り期限：' + (g['受取期限'] ? esc(jdate(g['受取期限'])) : 'なし') + '</div>' +
+        '<div class="cat">① LINEで配信する（作業者へ送ってください）</div><p class="note">このURLを作業者に送ると、LINEの配信メッセージに入れてもらえます。ひらいたお客様に自動で結びつきます。</p>' +
+        '<div class="urlbox">' + esc(u.line) + '</div><div class="row"><button class="btn primary" data-a="cpWorker">作業者へ送る文面をコピー</button><button class="btn ghost" data-a="cpLine">URLだけコピー</button></div>' +
+        '<div class="cat">② 友だちに直接送って贈る</div><p class="note">トークでそのまま送れます。相手が受付アプリを一度ひらいたことがあれば、その場で届きます。</p>' +
+        '<div class="urlbox">' + esc(u.direct) + '</div><div class="row"><button class="btn primary" data-a="cpFriend">メッセージ＋URLをコピー</button>' + (navigator.share ? '<button class="btn ghost" data-a="share">共有する</button>' : '') + '</div>' +
+        '<div class="row tight"><button class="btn ghost sm" data-a="giftToggle">' + (on ? '配布を止める' : '配布を再開する') + '</button></div></div>';
+    }).join('') : '<div class="empty">まだ作っていません。</div>';
+  }
+  $('#t-coupons').addEventListener('click', async function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return; var a = b.dataset.a;
+    if (a === 'giftCreate') {
+      var f = $('#giftForm');
+      try {
+        await call('adminGiftCreate', { store: store, title: $('.gt', f).value, amount: $('.ga', f).value, limit: $('.gl', f).value, expires: $('.ge', f).value, claimUntil: $('.gu', f).value, message: $('.gm', f).value });
+        await load(); toast('クーポンを作りました。下のURLを送ってください。');
+        $('#gifts').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (err) { toast(err.message, 'err'); }
+      return;
+    }
+    var box = b.closest('[data-g]'); if (!box) return;
+    var g = D.gifts.filter(function (x) { return x.id === box.dataset.g; })[0]; if (!g) return;
+    var t = giftTexts(g), u = giftUrls(g);
+    if (a === 'cpWorker') copy(t.worker, 'コピーしました。作業者へ送ってください。');
+    if (a === 'cpLine') copy(u.line);
+    if (a === 'cpFriend') copy(t.friend, 'コピーしました。LINEのトークに貼って送ってください。');
+    if (a === 'share') navigator.share({ text: t.friend }).catch(function () {});
+    if (a === 'giftToggle') act('adminGiftToggle', { id: g.id }, '変更しました。');
+  });
+
+  /* ---------- メニューの編集 ---------- */
+  function menuForm(m) {
+    m = m || {};
+    var v = function (k) { return esc(m[k] == null ? '' : m[k]); };
+    return '<div class="edit" data-m="' + v('id') + '">' +
+      '<label class="f">メニュー名</label><input type="text" class="e-name" value="' + v('メニュー名') + '">' +
+      '<div class="grid2"><div><label class="f">カテゴリ</label><input type="text" class="e-cat" value="' + v('カテゴリ') + '" placeholder="例 エアコン"></div><div><label class="f">料金（税込・円）</label><input type="number" class="e-price" inputmode="numeric" value="' + v('料金') + '"></div>' +
+      '<div><label class="f">数を選ぶ単位</label><input type="text" class="e-unit" value="' + v('単位') + '" placeholder="例 台（空＝数なし）"></div><div><label class="f">リマインド（か月後）</label><input type="number" class="e-months" inputmode="numeric" value="' + v('リマインド月数') + '" placeholder="0＝送らない"></div></div>' +
+      '<label class="f">説明（申込画面に小さく出ます）</label><input type="text" class="e-desc" value="' + v('説明') + '">' +
+      '<div class="grid2"><div><label class="f">キャンペーン料金（税込）</label><input type="number" class="e-camp" inputmode="numeric" value="' + v('キャンペーン料金') + '" placeholder="空＝キャンペーンなし"></div><div><label class="f">キャンペーン終了日</label><input type="date" class="e-campu" value="' + v('キャンペーン終了日') + '"></div></div>' +
+      '<p class="note">キャンペーン料金を入れると、申込画面で通常料金に線を引いて、この料金で計算します。終了日をすぎると自動で通常料金に戻ります。</p>' +
+      '<label class="f">表示順（小さいほど上）</label><input type="number" class="e-order" inputmode="numeric" value="' + v('表示順') + '">' +
+      '<label class="chk"><input type="checkbox" class="e-free"' + (m['自由入力'] === '○' ? ' checked' : '') + '>内容をお客様に書いてもらう（その他・相談用）</label>' +
+      '<label class="chk"><input type="checkbox" class="e-pub"' + (m['公開'] === '×' ? '' : ' checked') + '>申込画面に出す（公開）</label>' +
+      (m.id ? '' : '<label class="chk"><input type="checkbox" class="e-only">この店舗だけのメニューにする</label>') +
+      '<div class="row"><button class="btn primary" data-a="menuSave">' + (m.id ? 'メニューを保存' : 'メニューを追加') + '</button></div></div>';
+  }
+  function optForm(o, menuId) {
+    o = o || {};
+    var v = function (k) { return esc(o[k] == null ? '' : o[k]); };
+    return '<div class="inline" data-op="' + v('id') + '" data-pm="' + esc(menuId) + '"><input type="text" class="o-name" placeholder="オプション名" value="' + v('オプション名') + '"><input type="number" class="o-price" inputmode="numeric" placeholder="料金（税込）" value="' + v('料金') + '">' +
+      '<input type="text" class="o-desc" placeholder="説明（なくてもOK）" value="' + v('説明') + '"><label class="chk" style="margin:0"><input type="checkbox" class="o-pub"' + (o['公開'] === '×' ? '' : ' checked') + '>公開</label>' +
+      '<button class="btn ' + (o.id ? 'ghost' : 'orange') + '" data-a="optSave">' + (o.id ? '保存' : 'オプションを追加') + '</button></div>';
+  }
+  function renderMenus() {
+    $('#menuList').innerHTML = D.menus.map(function (m) {
+      var open = openMenu === m.id, off = m['公開'] === '×';
+      var h = '<div class="card' + (off ? ' off' : '') + '"><div class="ohead" data-a="mToggle" data-id="' + esc(m.id) + '" style="cursor:pointer"><b>' + esc(m['メニュー名']) + '</b><span class="note">' + (num0(m['料金']) ? yen(m['料金']) + '（税込）' : 'ご相談') + (m['キャンペーン料金'] !== '' && m['キャンペーン料金'] != null && (!m['キャンペーン終了日'] || m['キャンペーン終了日'] >= D.today) ? '　<b style="color:var(--red)">キャンペーン ' + yen(m['キャンペーン料金']) + '</b>' : '') + '　オプション ' + m.opts.length + '件' + (off ? '　非公開' : '') + (m['店舗'] ? '　この店舗だけ' : '') + ' ' + (open ? '▲' : '▼') + '</span></div>';
+      if (!open) return h + '</div>';
+      h += menuForm(m) + '<div class="cat">オプション</div>' + (m.opts.length ? m.opts.map(function (o) { return optForm(o, m.id); }).join('') : '<p class="note">まだありません。</p>') +
+        '<div class="cat">オプションを追加</div>' + optForm(null, m.id);
+      return h + '</div>';
+    }).join('');
+    $('#menuNew').innerHTML = menuForm(null);
+  }
+  function num0(v) { return Number(String(v || '').replace(/[^\d.]/g, '')) || 0; }
+  $('#t-menus').addEventListener('click', async function (e) {
+    var t = e.target.closest('[data-a=mToggle]'); if (t) { openMenu = openMenu === t.dataset.id ? '' : t.dataset.id; return renderMenus(); }
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    if (b.dataset.a === 'menuSave') {
+      var f = b.closest('.edit'), only = $('.e-only', f);
+      var ok = await act('adminMenuSave', { store: store, menu: { id: f.dataset.m, name: $('.e-name', f).value, cat: $('.e-cat', f).value, price: $('.e-price', f).value, campPrice: $('.e-camp', f).value, campUntil: $('.e-campu', f).value, unit: $('.e-unit', f).value,
+        months: $('.e-months', f).value, desc: $('.e-desc', f).value, order: $('.e-order', f).value, free: $('.e-free', f).checked, pub: $('.e-pub', f).checked, onlyThisStore: !!(only && only.checked) } }, '保存しました。');
+      return ok;
+    }
+    if (b.dataset.a === 'optSave') {
+      var r = b.closest('[data-pm]');
+      act('adminOptionSave', { store: store, option: { id: r.dataset.op, menuId: r.dataset.pm, name: $('.o-name', r).value, price: $('.o-price', r).value, desc: $('.o-desc', r).value, pub: $('.o-pub', r).checked } }, '保存しました。');
+    }
+  });
+
+  /* ---------- 通知・設定 ---------- */
+  function renderSettings() {
+    var p = D.me.prefs;
+    $('#warnDays').innerHTML = [[0, '出さない'], [1, '1日前から'], [3, '3日前から'], [7, '7日前から'], [14, '14日前から'], [30, '30日前から']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === D.warnDays ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
+    $('#sNote').value = D.storeInfo.note || ''; $('#sTel').value = D.storeInfo.tel || ''; $('#sNoticeOn').checked = D.storeInfo.noticeOn; $('#sNotice').value = D.storeInfo.noticeText || '';
+    $('#storeSave').onclick = function () { act('adminStoreSet', { store: store, warnDays: $('#warnDays').value, note: $('#sNote').value, tel: $('#sTel').value, noticeOn: $('#sNoticeOn').checked, noticeText: $('#sNotice').value }, '保存しました。'); };
+    $('#passSave').onclick = async function () {
+      var np = $('#newPass').value.trim();
+      if (!await ask('パスコードを変えますか？', '<p>次からは新しいパスコードで開きます。</p>', '変更する')) return;
+      try { await call('adminPasscode', { newKey: np }); key = np; try { localStorage.setItem(KEY, key); } catch (e) {} $('#newPass').value = ''; toast('パスコードを変更しました。'); } catch (err) { toast(err.message, 'err'); }
+    };
+    $('#prefs').innerHTML = Object.keys(D.kinds).map(function (k) {
+      return '<tr><td>' + esc(D.kinds[k]) + '</td><td><input type="checkbox" data-ch="line" data-k="' + k + '"' + (p.line[k] ? ' checked' : '') + '></td><td><input type="checkbox" data-ch="push" data-k="' + k + '"' + (p.push[k] ? ' checked' : '') + '></td></tr>';
+    }).join('');
+    $('#lineState').innerHTML = D.me.line.map(function (l) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(l.name) + '</span><span class="badge ' + (l.linked ? 'done' : 'cancel') + '">' + (l.linked ? '登録済み' : '未登録') + '</span></div>'; }).join('');
+    var ps = $('#pushState');
+    if (!APP_CONFIG.FIREBASE) ps.innerHTML = '<p>プッシュ通知はまだ準備中です（Firebaseの設定待ち）。</p>';
+    else ps.innerHTML = '<p>登録している端末：' + D.me.pushCount + '台</p><div class="row"><button class="btn primary" id="pushOn">この端末で受け取る</button></div>';
+    var on = $('#pushOn'); if (on) on.onclick = enablePush;
+    $('#mockTools').classList.toggle('hidden', !mock);
+    if (mock) {
+      $('#mockTools').innerHTML = '<h2>試作用の道具</h2><div class="row"><button class="btn ghost" id="mRemind">リマインドを今日の分として送ってみる</button><button class="btn ghost" id="mReset">データを最初に戻す</button></div><p class="note" style="margin-top:8px">お客様の画面は <a href="index.html?store=' + esc(store) + '" target="_blank">こちら</a></p>';
+      $('#mRemind').onclick = async function () { Mock.dueNow(); var n = Mock.runReminders(); await load(); toast(n + '件のリマインドを送りました（試作）。'); };
+      $('#mReset').onclick = async function () { if (await ask('最初に戻しますか？', '<p>試作のデータをすべて消します。</p>', '戻す', true)) { Mock.reset(); location.reload(); } };
+    }
+  }
+  $('#prefs').addEventListener('change', function () {
+    var p = { line: {}, push: {} };
+    document.querySelectorAll('#prefs input').forEach(function (i) { p[i.dataset.ch][i.dataset.k] = i.checked; });
+    D.me.prefs = p;
+    call('adminPrefs', { prefs: p }).then(function () { toast('保存しました。'); }, function (err) { toast(err.message, 'err'); });
+  });
+
+  function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('読み込めませんでした')); }; document.head.appendChild(s); }); }
+  async function enablePush() {
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) throw new Error('この開き方ではプッシュ通知を使えません。ホーム画面に追加したアプリから開いてください。');
+      if (await Notification.requestPermission() !== 'granted') throw new Error('通知が許可されていません。端末の設定で許可してください。');
+      var V = 'https://www.gstatic.com/firebasejs/10.14.1/';
+      await loadScript(V + 'firebase-app-compat.js'); await loadScript(V + 'firebase-messaging-compat.js');
+      if (!firebase.apps.length) firebase.initializeApp(APP_CONFIG.FIREBASE);
+      var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+      var token = await firebase.messaging().getToken({ vapidKey: APP_CONFIG.VAPID_KEY, serviceWorkerRegistration: reg });
+      await call('adminPushToken', { token: token }); await load(); toast('この端末を登録しました。');
+    } catch (err) { toast(err.message, 'err'); }
+  }
+
+  /* ---------- 画面の切り替え ---------- */
+  document.querySelector('#app .nav').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    ['orders', 'customers', 'coupons', 'menus', 'settings'].forEach(function (t) { $('#t-' + t).classList.toggle('hidden', t !== b.dataset.t); });
+    document.querySelectorAll('#app .nav button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    window.scrollTo(0, 0);
+  });
+  $('#stores').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && b.dataset.s !== store) { store = b.dataset.s; openCust = ''; load().catch(function (err) { toast(err.message, 'err'); }); } });
+  $('#refresh').onclick = function () { load().then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); }); };
+  $('#logout').onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+  setInterval(function () { if (D && document.visibilityState === 'visible' && !document.querySelector('.modal') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) load().catch(function () {}); }, 60000);
+
+  async function enter() {
+    await load();
+    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+    try { localStorage.setItem(KEY, key); } catch (e) {}
+    // LINEの「管理アプリを開く」から来たときは、その店舗の通知先として覚える
+    var u = q.get('uid'), s = q.get('store');
+    if (u && s && !/^\[\[/.test(u)) call('adminLinkLine', { store: s, uid: u }).then(load, function () {});
+  }
+  $('#loginBtn').onclick = async function () { key = $('#pass').value.trim(); try { await enter(); } catch (err) { toast(err.message, 'err'); } };
+  $('#pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#loginBtn').click(); });
+  (async function () { if (key) { try { return await enter(); } catch (e) { key = ''; } } $('#login').classList.remove('hidden'); })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>おそうじ受付</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=6">
+</head>
+<body>
+<div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
+<header class="top">
+  <div class="brand" id="storeName">おそうじ受付</div>
+  <div class="tag">LINEからかんたんお申込み</div>
+  <button type="button" id="cd" class="cd hidden"></button>
+</header>
+
+<main class="wrap">
+  <div id="loading" class="empty">読み込んでいます…</div>
+  <div id="fatal" class="card hidden"></div>
+
+  <!-- 申込 -->
+  <section id="v-order" class="hidden">
+    <div class="lead" id="storeNote"></div>
+    <form id="form" novalidate>
+      <div class="card">
+        <h2>ご希望のメニュー</h2>
+        <p class="pnote hidden" id="priceNotice"></p>
+        <div id="menus"></div>
+        <div class="sum"><span>目安の合計（税込）</span><b id="total">¥0</b></div>
+        <p class="note">表示の料金はすべて税込です。</p>
+        <p class="note">正式な金額は、お電話でお伺いしたあとにご案内します。</p>
+      </div>
+      <div class="card">
+        <h2>ご希望の曜日<span class="opt">任意・いくつでも</span></h2>
+        <div class="days" id="days"></div>
+        <label class="day wide"><input type="checkbox" id="noDay" value="特にない"><span>特にない</span></label>
+        <label class="f" for="wishTime">時間帯</label>
+        <select id="wishTime"><option>いつでもよい</option><option>午前</option><option>午後</option></select>
+      </div>
+      <div class="card">
+        <h2>お客様のこと</h2>
+        <label class="f" for="name">お名前<span class="req">必須</span></label><input type="text" id="name" autocomplete="name">
+        <label class="f" for="tel">電話番号<span class="req">必須</span></label><input type="tel" id="tel" autocomplete="tel" inputmode="tel" placeholder="090-1234-5678">
+        <label class="f" for="addr">ご住所<span class="req">必須</span></label><input type="text" id="addr" autocomplete="street-address">
+        <details class="mini" id="workBox"><summary>作業するご住所（ご住所とちがう場合だけ）</summary>
+          <input type="text" id="workAddr" aria-label="作業するご住所" placeholder="空なら、上のご住所で作業します"></details>
+        <div class="f" id="parkLabel">駐車場の有無<span class="opt">任意</span></div>
+        <div class="choices" id="parking" role="radiogroup" aria-labelledby="parkLabel"></div>
+        <label class="f" for="memo">気になること・ご要望</label><textarea id="memo" placeholder="汚れが気になる場所など"></textarea>
+      </div>
+      <button class="btn red big" id="submit" type="submit">この内容で申し込む</button>
+      <p class="note" style="margin-top:8px;text-align:center">お申込み後、担当よりお電話します。</p>
+    </form>
+  </section>
+
+  <!-- マイページ -->
+  <section id="v-my" class="hidden">
+    <div id="myActive"></div>
+    <div id="myNext"></div>
+    <div id="myHistory"></div>
+  </section>
+
+  <!-- クーポン -->
+  <section id="v-coupon" class="hidden">
+    <div class="lead">クーポンは<b>作業当日</b>に、スタッフの前で「クーポンを使う」を押してください。その場でお値引きします。</div>
+    <div id="couponList"></div>
+  </section>
+</main>
+
+<nav class="nav hidden" id="nav">
+  <button data-v="order"><span class="ic">📝</span>申し込む</button>
+  <button data-v="my"><span class="ic">📋</span>受付・履歴</button>
+  <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
+</nav>
+
+<script src="config.js?v=6"></script>
+<script src="core.js?v=6"></script>
+<script src="common.js?v=6"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
+  var store = q.get('store') || '', D = null;
+  // uid は初回のURLから受け取り、この端末に覚える（LINE内ブラウザで開き直しても続きから使える）
+  var uidKey = 'osouji_uid_' + store, uid = q.get('uid') || '';
+  if (/^\[\[.*\]\]$/.test(uid)) uid = '';
+  try { if (uid) localStorage.setItem(uidKey, uid); else uid = localStorage.getItem(uidKey) || ''; } catch (e) {}
+  if (mock) { $('#mockbar').classList.remove('hidden'); if (!store) store = 'ogaki'; if (!uid) uid = 'demo-uid-0001'; }
+  var base = { store: store, uid: uid };
+  // クーポンの受け取りURL（?gift=…）。uid がまだ分からないときは覚えておき、次にLINEのメニューから開いたときに受け取る
+  var giftKey = 'osouji_gift_' + store, gift = q.get('gift') || '';
+  try { if (gift) localStorage.setItem(giftKey, gift); else gift = localStorage.getItem(giftKey) || ''; } catch (e) {}
+
+  function fatal(msg) { $('#loading').classList.add('hidden'); var f = $('#fatal'); f.classList.remove('hidden'); f.innerHTML = '<h2>ひらけませんでした</h2><p>' + esc(msg) + '</p>'; }
+  function stClass(s) { return { '仮受付': 'new', '日程確定': 'fix', '作業完了': 'done', 'キャンセル': 'cancel' }[s] || ''; }
+
+  function show(v) {
+    ['order', 'my', 'coupon'].forEach(function (k) { $('#v-' + k).classList.toggle('hidden', k !== v); });
+    document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
+    window.scrollTo(0, 0);
+  }
+  $('#nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); });
+
+  var DAYS = ['月', '火', '水', '木', '金', '土', '日'];
+  function tax(n) { return yen(n) + '<small class="tx">（税込）</small>'; }
+  function renderForm() {
+    var html = '', cat = null;
+    D.menus.forEach(function (m) {
+      if (m.cat !== cat) { cat = m.cat; html += '<div class="cat">' + esc(cat) + '</div>'; }
+      html += '<div class="mblock" data-id="' + esc(m.id) + '"><label class="menu"><input type="checkbox" class="pick"><span class="nm">' + esc(m.name) + (m.desc ? '<span class="ds">' + esc(m.desc) + '</span>' : '') + '</span><span class="pr">' + (m.camp ? '<span class="camp">キャンペーン' + (m.campUntil ? '（' + esc(jdate(m.campUntil).replace(/\(.\)/, '')) + 'まで）' : '') + '</span><s>' + yen(m.base) + '</s>' : '') + (m.price || m.camp ? tax(m.price) : 'ご相談') + '</span></label>';
+      if (m.unit || m.opts.length || m.free) {
+        html += '<div class="sub hidden">';
+        if (m.free) html += '<textarea class="free" maxlength="200" aria-label="ご相談の内容" placeholder="ご相談したい内容をご入力ください（例：窓とベランダの掃除）"></textarea>';
+        if (m.unit) html += '<div class="qty"><span>' + esc(m.unit) + '数</span><button type="button" class="step" data-d="-1" aria-label="へらす">−</button><b class="q">1</b><span>' + esc(m.unit) + '</span><button type="button" class="step" data-d="1" aria-label="ふやす">＋</button></div>';
+        if (m.opts.length) {
+          html += '<div class="optt">オプション' + (m.unit ? '（' + esc(m.unit) + '数ぶん）' : '') + '</div>';
+          m.opts.forEach(function (o) { html += '<label class="optrow"><input type="checkbox" class="o" value="' + esc(o.id) + '"><span class="nm">' + esc(o.name) + (o.desc ? '<span class="ds">' + esc(o.desc) + '</span>' : '') + '</span><span class="pr">+' + tax(o.price) + '</span></label>'; });
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+    });
+    $('#menus').innerHTML = html;
+    $('#days').innerHTML = DAYS.map(function (d) { return '<label class="day"><input type="checkbox" value="' + d + '"><span>' + d + '</span></label>'; }).join('');
+    $('#parking').innerHTML = D.parking.map(function (x) { return '<label class="day"><input type="radio" name="parking" value="' + esc(x) + '"><span>' + esc(x) + '</span></label>'; }).join('');
+    $('#name').value = D.me.name || ''; $('#tel').value = D.me.tel || ''; $('#addr').value = D.me.addr || '';
+    $('#workBox').open = false;
+  }
+  // 「特にない」と曜日は同時に選べない
+  $('#days').addEventListener('change', function () { $('#noDay').checked = false; });
+  $('#noDay').addEventListener('change', function () { if (this.checked) document.querySelectorAll('#days input').forEach(function (i) { i.checked = false; }); });
+  // いま選んでいる内容（メニュー・台数・オプション）
+  function picked() {
+    return [].map.call(document.querySelectorAll('#menus .mblock'), function (b) {
+      if (!b.querySelector('.pick').checked) return null;
+      var q = b.querySelector('.q'), f = b.querySelector('.free');
+      return { id: b.dataset.id, qty: q ? Number(q.textContent) : 1, text: f ? f.value : '', opts: [].map.call(b.querySelectorAll('.o:checked'), function (i) { return i.value; }) };
+    }).filter(Boolean);
+  }
+  function calc() {
+    var t = 0;
+    picked().forEach(function (it) {
+      var m = D.menus.filter(function (x) { return x.id === it.id; })[0], one = m.price;
+      m.opts.forEach(function (o) { if (it.opts.indexOf(o.id) >= 0) one += o.price; });
+      t += one * it.qty;
+    });
+    $('#total').textContent = yen(t);
+  }
+  $('#menus').addEventListener('change', function (e) {
+    if (e.target.classList.contains('pick')) { var sub = e.target.closest('.mblock').querySelector('.sub'); if (sub) sub.classList.toggle('hidden', !e.target.checked); }
+    calc();
+  });
+  $('#menus').addEventListener('click', function (e) {
+    var b = e.target.closest('.step'); if (!b) return;
+    var q = b.parentNode.querySelector('.q');
+    q.textContent = Math.min(20, Math.max(1, Number(q.textContent) + Number(b.dataset.d)));
+    calc();
+  });
+
+  $('#form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = $('#submit'); btn.disabled = true; btn.textContent = '送信しています…';
+    try {
+      await api('order', Object.assign({
+        items: picked(),
+        wishDays: $('#noDay').checked ? ['特にない'] : [].map.call(document.querySelectorAll('#days input:checked'), function (i) { return i.value; }),
+        workAddr: $('#workAddr').value, parking: ($('#parking input:checked') || {}).value || '', wishTime: $('#wishTime').value,
+        name: $('#name').value, tel: $('#tel').value, addr: $('#addr').value, memo: $('#memo').value
+      }, base));
+      await reload();
+      $('#form').reset(); renderForm(); $('#total').textContent = '¥0';
+      show('my'); toast('お申込みを受け付けました。担当よりお電話します。');
+    } catch (err) { toast(err.message, 'err'); }
+    btn.disabled = false; btn.textContent = 'この内容で申し込む';
+  });
+
+  function orderCard(o) {
+    var usable = D.coupons.filter(function (c) { return c.status === '未使用' && (!c.expires || c.expires >= D.today); });
+    var isDay = (o.status === '日程確定' || o.status === '作業完了') && o.date === D.today;
+    var h = '<div class="card"><div class="ohead"><b>' + esc(o.menus) + '</b><span class="badge ' + stClass(o.status) + '">' + esc(o.status) + '</span></div><dl class="kv">';
+    if (o.date) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o.date)) + ' ' + esc(o.time || '') + '</b></dd>';
+    else h += '<dt>ご希望</dt><dd>' + (!o.wishDays ? '曜日の指定なし' : o.wishDays === '特にない' ? '曜日は特にない' : esc(o.wishDays) + '曜') + '（' + esc(o.wishTime || '') + '）</dd>';
+    h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
+    if (o.memo) h += '<dt>ご要望</dt><dd>' + esc(o.memo) + '</dd>';
+    h += '</dl>';
+    if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">担当よりお電話で日程をご相談します。</p>';
+    if (o.coupon) {
+      h += '<div class="usedbox"><div class="big">クーポン使用済み</div><div>' + esc(o.coupon) + '</div><div class="amt">' + yen(o.discount) + ' 引き</div><div class="note">この画面をスタッフにお見せください</div></div>';
+    } else if (usable.length && (o.status === '日程確定' || o.status === '作業完了')) {
+      if (isDay) usable.forEach(function (c) {
+        h += '<div class="coupon" style="margin-top:12px"><div>' + esc(c.name) + '</div><div class="amt">' + yen(c.amount) + ' 引き</div><button class="btn orange big" data-use="' + esc(c.id) + '" data-o="' + esc(o.id) + '" data-n="' + esc(c.name) + '" data-a="' + c.amount + '">クーポンを使う</button></div>';
+      });
+      else if (o.status === '日程確定') h += '<div class="row"><button class="btn big" disabled>クーポンは作業当日に使えます</button></div>';
+    }
+    if (o.status === '仮受付' || o.status === '日程確定') h += '<div class="row tight"><button class="btn ghost sm" data-cancel="' + esc(o.id) + '">この受付をキャンセルする</button></div>';
+    return h + '</div>';
+  }
+
+  function renderMy() {
+    var act = D.orders.filter(function (o) { return o.status === '仮受付' || o.status === '日程確定' || (o.status === '作業完了' && o.date === D.today); });
+    var old = D.orders.filter(function (o) { return act.indexOf(o) < 0; });
+    $('#myActive').innerHTML = act.length ? act.map(orderCard).join('') : '<div class="card"><div class="empty">いま受付中のお申込みはありません。</div><button class="btn primary big" id="goOrder">申し込む</button></div>';
+    $('#myNext').innerHTML = D.nexts.length ? '<div class="card"><h2>次回のおすすめ時期</h2>' + D.nexts.map(function (n) { return '<dl class="kv"><dt>' + esc(jdate(n.date).replace(/\(.\)/, '')) + 'ごろ</dt><dd>' + esc(n.menu) + '</dd></dl>'; }).join('') + '<p class="note" style="margin-top:8px">時期が近づいたらLINEでお知らせします。</p></div>' : '';
+    $('#myHistory').innerHTML = old.length ? '<div class="card"><h2>これまでの履歴</h2>' + old.map(function (o) {
+      return '<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="ohead"><span>' + esc(jdate(o.date || o.at)) + '　' + esc(o.menus) + '</span><span class="badge ' + stClass(o.status) + '">' + esc(o.status) + '</span></div>' +
+        (o.coupon ? '<div class="note">クーポン：' + esc(o.coupon) + '（' + yen(o.discount) + ' 引き）</div>' : '') + '</div>';
+    }).join('') + '</div>' : '';
+    var g = $('#goOrder'); if (g) g.onclick = function () { show('order'); };
+  }
+
+  function renderCoupons() {
+    var live = D.coupons.filter(function (c) { return c.status === '未使用' && (!c.expires || c.expires >= D.today); });
+    $('#cBadge').textContent = live.length ? '（' + live.length + '）' : '';
+    $('#couponList').innerHTML = D.coupons.length ? D.coupons.map(function (c) {
+      var dead = c.status !== '未使用' || (c.expires && c.expires < D.today);
+      var st = c.status === '使用済' ? '使用済み（' + esc(jdate(c.usedAt)) + '）' : (dead ? '期限切れ' : (c.expires ? esc(jdate(c.expires)) + ' まで' : '期限なし'));
+      return '<div class="coupon ' + (dead ? 'used' : '') + '"><div>' + esc(c.name) + '</div><div class="amt">' + yen(c.amount) + ' 引き</div><div class="note">' + st + '</div></div>';
+    }).join('') : '<div class="empty">いまお持ちのクーポンはありません。</div>';
+  }
+
+  $('#v-my').addEventListener('click', async function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    try {
+      if (b.dataset.use) {
+        var ok = await ask('クーポンを使いますか？', '<p><b>' + esc(b.dataset.n) + '</b>（' + yen(b.dataset.a) + ' 引き）</p><p style="margin-top:8px;color:var(--red);font-weight:700">スタッフの前で押してください。<br>一度使うと元に戻せません。</p>', '使う', true);
+        if (!ok) return;
+        b.disabled = true;
+        await api('useCoupon', Object.assign({ couponId: b.dataset.use, orderId: b.dataset.o }, base));
+        await reload(); toast('クーポンを使いました。スタッフに画面をお見せください。');
+      } else if (b.dataset.cancel) {
+        if (!await ask('キャンセルしますか？', '<p>このお申込みを取り消します。</p>', 'キャンセルする', true)) return;
+        b.disabled = true;
+        await api('cancel', Object.assign({ orderId: b.dataset.cancel }, base));
+        await reload(); toast('キャンセルしました。');
+      }
+    } catch (err) { toast(err.message, 'err'); b.disabled = false; }
+  });
+
+  async function reload() {
+    D = await api('init', Object.assign({ name: q.get('name') || '', gift: gift }, base));
+    if (gift) { // 受け取りは1回だけ試す
+      gift = ''; try { localStorage.removeItem(giftKey); } catch (e) {}
+      if (q.has('gift')) { q.delete('gift'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
+    }
+    $('#storeName').textContent = D.store.name; document.title = D.store.name + '｜受付';
+    $('#storeNote').textContent = D.store.note || '';
+    $('#priceNotice').textContent = D.store.priceNotice || ''; $('#priceNotice').classList.toggle('hidden', !D.store.priceNotice);
+    renderMy(); renderCoupons(); countdown();
+  }
+
+  // 期限の近いクーポンを、上の帯でカウントダウンして知らせる（何日前から出すかは管理アプリで決める）
+  function countdown() {
+    var bar = $('#cd'), days = D.store.warnDays;
+    var live = D.coupons.filter(function (c) { return c.status === '未使用' && c.expires && c.expires >= D.today; })
+      .sort(function (a, b) { return a.expires < b.expires ? -1 : 1; })[0];
+    var end = live ? new Date(live.expires + 'T23:59:59+09:00').getTime() : 0;
+    var left = end - Date.now();
+    if (!live || !days || left <= 0 || left > days * 86400000) { bar.classList.add('hidden'); return; }
+    var d = Math.floor(left / 86400000), h = Math.floor(left % 86400000 / 3600000), m = Math.floor(left % 3600000 / 60000), sec = Math.floor(left % 60000 / 1000);
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    bar.innerHTML = '🎟 <b>' + esc(live.name) + '</b> の期限まで あと <b class="num">' + (d ? d + '日 ' : '') + p2(h) + ':' + p2(m) + ':' + p2(sec) + '</b>';
+    bar.classList.toggle('hot', d < 1);
+    bar.classList.remove('hidden');
+  }
+  setInterval(function () { if (D) countdown(); }, 1000);
+  $('#cd').onclick = function () { show('coupon'); };
+
+  async function giftResult(g) {
+    if (!g) return;
+    if (g.ok) { show('coupon'); await ask('クーポンを受け取りました', '<div class="coupon"><div>' + esc(g.name) + '</div><div class="amt">' + yen(g.amount) + ' 引き</div><div class="note">' + (g.expires ? esc(jdate(g.expires)) + ' まで' : '期限なし') + '</div></div><p>作業当日に、スタッフの前でお使いください。</p>', 'OK', false, true); }
+    else { if (g.already) show('coupon'); toast(g.msg, g.already ? '' : 'err'); }
+  }
+
+  (async function start() {
+    if (!store) return fatal('店舗がわかりませんでした。LINEのメニューから開き直してください。');
+    if (!uid) return fatal(gift ? 'クーポンを受け取るには、LINEのメニューから受付アプリを一度ひらいてください。ひらくと自動で受け取れます。' : 'LINEのメニューから開き直してください。');
+    try {
+      await reload(); var g0 = D.gift; renderForm();
+      $('#loading').classList.add('hidden'); $('#nav').classList.remove('hidden');
+      var hasActive = D.orders.some(function (o) { return o.status === '仮受付' || o.status === '日程確定'; });
+      show(q.get('tab') || (hasActive ? 'my' : 'order'));
+      giftResult(g0);
+    } catch (err) { fatal(err.message); }
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+/* おそうじ本舗 受付アプリ ― GAS側（スプレッドシートに紐づけて使う）
+ * もう1つのファイル core.gs（= core.js と同じ内容）と一緒に貼ります（_全文.gs.txt は2つをつなげた貼り付け用）。
+ * 単独のApps Scriptプロジェクトとして動かし、スプレッドシートは setup が作ります。
+ *
+ * スクリプトプロパティ（URLや鍵はここだけに置く。コードやシートには書かない）
+ *   BEACON_<店舗ID>_<種類>   例: BEACON_INAZAWA_RECEIVED = https://autosns.jp/api/call-beacon/xxxx/
+ *     お客様向けの種類: RECEIVED(受付完了) CONFIRMED(日程確定) CANCELED(キャンセル) DONE(作業完了のお礼)
+ *                       COUPON(クーポンが届いた) REMIND(○か月後のリマインド)
+ *     管理者向けの種類: ADMIN_NEW ADMIN_CANCEL ADMIN_CONFIRM ADMIN_COUPON ADMIN_REMIND
+ *                       （個別に無ければ BEACON_<店舗ID>_ADMIN を使う）
+ *     ※ 末尾は「/」まで。uid はこちらで足します。設定の無い種類は送らないだけでエラーにはなりません。
+ *   FCM_SERVICE_ACCOUNT      Firebase のサービスアカウントJSON（プッシュ通知を使うときだけ）
+ *   ADMIN_URL                管理アプリのURL（プッシュ通知を押したときに開く先）
+ */
+var TZ = 'Asia/Tokyo';
+
+/* ---------- 入口 ---------- */
+var VERSION = 'osouji-uketsuke v1';
+function doGet() { return out_({ ok: true, data: VERSION }); }
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var req = JSON.parse(e.postData.contents);
+    lock.waitLock(25000);
+    var env = makeEnv_();
+    var data = Core.handle(req, env);
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+    env.flushNotices(); // 通知はシートの書き込みが終わってから
+    return out_({ ok: true, data: data });
+  } catch (err) {
+    try { lock.releaseLock(); } catch (x) {}
+    if (!err.user) console.error(err && err.stack || err);
+    return out_({ ok: false, error: err.user ? err.message : 'うまく処理できませんでした。時間をおいてもう一度お試しください。' });
+  }
+}
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ---------- 毎日のリマインド（installTrigger で毎朝10時台に動く） ---------- */
+function dailyReminders() {
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  var env = makeEnv_(), n = Core.runReminders(env);
+  SpreadsheetApp.flush(); lock.releaseLock();
+  env.flushNotices();
+  console.log('リマインド送信: ' + n + '件');
+}
+
+/* ---------- 環境（シートの読み書きと通知） ---------- */
+function makeEnv_() {
+  var notices = [], db = sheetDb_();
+  return {
+    db: db,
+    now: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); },
+    today: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); },
+    id: function (p) { return p + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 6); },
+    customer: function (store, uid, kind) { notices.push({ to: 'customer', store: store, uid: uid, kind: kind }); },
+    admins: function (store, kind, title, body) {
+      Core.adminTargets(db, store, kind).forEach(function (t) {
+        if (t.lineUid) notices.push({ to: 'adminLine', store: store, uid: t.lineUid, kind: kind });
+        t.pushTokens.forEach(function (tk) { notices.push({ to: 'push', adminId: t.id, token: tk, title: title, body: body }); });
+      });
+    },
+    flushNotices: function () {
+      notices.forEach(function (n) {
+        try {
+          if (n.to === 'customer') beacon_(n.store, n.kind.toUpperCase(), n.uid);
+          else if (n.to === 'adminLine') beacon_(n.store, 'ADMIN_' + n.kind.toUpperCase(), n.uid, 'ADMIN');
+          else if (n.to === 'push') push_(n);
+        } catch (err) { console.error('通知の失敗', n.to, n.kind || '', String(err)); }
+      });
+    }
+  };
+}
+
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
+
+// プロラインの実行URL（call-beacon）を叩く
+// 注意: プロライン側の各ステップは「連続送信の間隔」を0分にしておくこと（そうしないと2回目以降が黙って届かない）
+function beacon_(store, kind, uid, fallbackKind) {
+  var S = String(store).toUpperCase();
+  var base = prop_('BEACON_' + S + '_' + kind) || (fallbackKind ? prop_('BEACON_' + S + '_' + fallbackKind) : '');
+  if (!base || !uid) return;
+  var res = UrlFetchApp.fetch(base.replace(/\/+$/, '') + '/' + encodeURIComponent(uid), { muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) console.error('beacon ' + kind + ' → ' + res.getResponseCode());
+}
+
+/* ---------- プッシュ通知（Firebase FCM） ---------- */
+function fcmAccessToken_(sa) {
+  var cache = CacheService.getScriptCache(), hit = cache.get('fcm_token');
+  if (hit) return hit;
+  var b64 = function (o) { return Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, ''); };
+  var now = Math.floor(Date.now() / 1000);
+  var head = b64({ alg: 'RS256', typ: 'JWT' });
+  var claim = b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  var sig = Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key)).replace(/=+$/, '');
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig } });
+  var tok = JSON.parse(res.getContentText()).access_token;
+  if (!tok) throw new Error('FCMの認証に失敗: ' + res.getResponseCode());
+  cache.put('fcm_token', tok, 3000);
+  return tok;
+}
+function push_(n) {
+  var raw = prop_('FCM_SERVICE_ACCOUNT'); if (!raw) return;
+  var sa = JSON.parse(raw), link = prop_('ADMIN_URL');
+  var msg = { message: { token: n.token, webpush: { notification: { title: n.title, body: n.body, icon: link ? link.replace(/[^\/]*$/, '') + 'icon-192.png' : undefined } } } };
+  if (link) msg.message.webpush.fcm_options = { link: link };
+  var res = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', { method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + fcmAccessToken_(sa) }, payload: JSON.stringify(msg), muteHttpExceptions: true });
+  var code = res.getResponseCode();
+  if (code === 404 || code === 400) removeToken_(n.adminId, n.token); // もう使えない端末は名簿から外す
+  else if (code >= 300) console.error('push → ' + code + ' ' + res.getContentText().slice(0, 200));
+}
+function removeToken_(adminId, token) {
+  var db = sheetDb_(), ad = db.all('管理者').filter(function (a) { return a.id === adminId; })[0]; if (!ad) return;
+  var list = []; try { list = JSON.parse(ad['プッシュ端末'] || '[]'); } catch (e) {}
+  db.set('管理者', adminId, { 'プッシュ端末': JSON.stringify(list.filter(function (t) { return t !== token; })) });
+}
+
+/* ---------- シートをデータベースとして扱う ----------
+ * すべて「書式なしテキスト」で読み書きする（電話番号の先頭0が消える・日付がずれる事故を避けるため） */
+// 受付データのスプレッドシート。場所（ID）は setup が作ったときにスクリプトプロパティ SHEET_ID へ覚える
+function ss_() {
+  var id = prop_('SHEET_ID'); if (!id) throw new Error('スプレッドシートがまだありません。setup を実行してください。');
+  return SpreadsheetApp.openById(id);
+}
+function sheetDb_() {
+  var ss = ss_(), cache = {};
+  function load(t) {
+    if (cache[t]) return cache[t];
+    var sh = ss.getSheetByName(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
+    var last = sh.getLastRow(), cols = sh.getLastColumn();
+    var v = last >= 1 ? sh.getRange(1, 1, last, cols).getDisplayValues() : [[]];
+    var head = v[0], rows = [];
+    for (var i = 1; i < v.length; i++) {
+      if (!v[i][0]) continue;
+      var o = { _row: i + 1 }; head.forEach(function (h, c) { if (h) o[h] = v[i][c]; }); rows.push(o);
+    }
+    return (cache[t] = { sh: sh, head: head, rows: rows });
+  }
+  return {
+    all: function (t) { return load(t).rows; },
+    add: function (t, o) {
+      var d = load(t), row = d.sh.getLastRow() + 1;
+      var vals = d.head.map(function (h) { return o[h] == null ? '' : String(o[h]); });
+      d.sh.getRange(row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]);
+      var copy = { _row: row }; d.head.forEach(function (h, c) { if (h) copy[h] = vals[c]; }); d.rows.push(copy);
+    },
+    set: function (t, id, patch) {
+      var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+      Object.keys(patch).forEach(function (k) {
+        var c = d.head.indexOf(k); if (c < 0) return;
+        var val = patch[k] == null ? '' : String(patch[k]);
+        d.sh.getRange(r._row, c + 1).setNumberFormat('@').setValue(val); r[k] = val;
+      });
+    }
+  };
+}
+
+/* ---------- 最初に1回だけ手で実行する ---------- */
+function setup() {
+  var ss;
+  if (prop_('SHEET_ID')) ss = ss_();
+  else { // 初回はスプレッドシートを新しく作る
+    ss = SpreadsheetApp.create('おそうじ本舗 受付データ（大垣墨俣店・稲沢店）');
+    ss.setSpreadsheetTimeZone(TZ);
+    PropertiesService.getScriptProperties().setProperty('SHEET_ID', ss.getId());
+  }
+  var fresh = !ss.getSheetByName('店舗');
+  Object.keys(Core.TABLES).forEach(function (t) {
+    var sh = ss.getSheetByName(t) || ss.insertSheet(t), head = Core.TABLES[t];
+    sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
+    sh.setFrozenRows(1);
+  });
+  if (fresh) {
+    var pass = String(Math.floor(100000 + Math.random() * 900000)); // 管理アプリのパスコード（管理者シートで変えられる）
+    Core.seed(sheetDb_(), pass);
+  }
+  var first = ss.getSheetByName('シート1'); if (first && ss.getSheets().length > 1) ss.deleteSheet(first);
+  console.log('シートを用意しました: ' + ss.getUrl() + '　パスコードは「管理者」シートにあります。');
+}
+function installTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyReminders') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('dailyReminders').timeBased().everyDays(1).atHour(10).inTimezone(TZ).create();
+}
+// 外部への接続の許可を通すための確認用（初回に手で1回実行して「許可」を押す）
+function testFetch() { console.log(UrlFetchApp.fetch('https://www.google.com/generate_204', { muteHttpExceptions: true }).getResponseCode()); }

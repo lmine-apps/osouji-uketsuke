@@ -1,0 +1,615 @@
+/* 受付アプリの中身（共通ロジック）
+ * このファイルは ブラウザの試作モード と GAS の両方でそのまま動きます。
+ * GAS へは gas/core.gs として同じ内容を貼ります（中身を変えたら両方そろえる）。
+ * データの読み書きは env.db、通知は env.customer / env.admins に任せています。 */
+var Core = (function () {
+  var ST = { NEW: '仮受付', FIX: '日程確定', DONE: '作業完了', CANCEL: 'キャンセル' };
+  var PARKING = ['敷地内にあり', '近隣コインパーキング', 'なし'];
+  var KINDS = { new: '新規受付', cancel: 'キャンセル', confirm: '日程確定', coupon: 'クーポン使用', remind: 'リマインド送信' };
+
+  var TABLES = {
+    '店舗': ['id', '店舗名', '電話', '案内文', 'クーポン期限お知らせ日数', '料金注意書き表示', '料金注意書き'],
+    'メニュー': ['id', '店舗', 'カテゴリ', 'メニュー名', '料金', 'キャンペーン料金', 'キャンペーン終了日', '単位', '説明', '自由入力', 'リマインド月数', '表示順', '公開'],
+    'オプション': ['id', 'メニューID', 'オプション名', '料金', '説明', '表示順', '公開'],
+    '顧客': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '初回日時', '最終アクセス'],
+    '受付': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '作業住所', '駐車場', 'メニュー', 'メニューID', '見積合計',
+      '希望曜日', '希望時間帯', 'メモ', '状態', '作業日', '作業時間', '完了日時',
+      '使用クーポン', '割引額', '受付日時'],
+    'クーポン': ['id', '店舗', 'uid', 'クーポン名', '割引額', '有効期限', '状態', '使用日時', '使用者', '受付ID', '発行日時', '企画ID'],
+    'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時'],
+    'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時'],
+    '管理者': ['id', '名前', 'パスコード', '店舗', 'LINEuid', 'プッシュ端末', '通知設定']
+  };
+
+  function err(m) { var e = new Error(m); e.user = true; throw e; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function num(v) { var n = Number(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? 0 : n; }
+  function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max || 200); }
+  function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
+  function json(s, d) { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } }
+
+  // 月を足す（1/31 の 1か月後は 2/28 にそろえる）
+  function addMonths(ymd, n) {
+    var p = ymd.split('-').map(Number);
+    var d = new Date(Date.UTC(p[0], p[1] - 1 + n, 1));
+    var last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(Math.min(p[2], last));
+  }
+
+  function one(db, t, id) { var r = db.all(t).filter(function (x) { return x.id === id; }); return r[0] || null; }
+  function getStore(db, id) { var s = one(db, '店舗', str(id, 40)); if (!s) err('店舗が見つかりません。LINEのメニューから開き直してください。'); return s; }
+  function menusOf(db, storeId) {
+    return db.all('メニュー').filter(function (m) { return m['公開'] !== '×' && (!m['店舗'] || m['店舗'] === storeId); })
+      .sort(function (a, b) { return num(a['表示順']) - num(b['表示順']); });
+  }
+  function optionsOf(db) {
+    return db.all('オプション').filter(function (o) { return o['公開'] !== '×'; })
+      .sort(function (a, b) { return num(a['表示順']) - num(b['表示順']); });
+  }
+  function defaultPrefs() { var p = { line: {}, push: {} }; Object.keys(KINDS).forEach(function (k) { p.line[k] = true; p.push[k] = true; }); return p; }
+  function prefsOf(ad) {
+    var p = json(ad['通知設定'], null) || defaultPrefs(), d = defaultPrefs();
+    ['line', 'push'].forEach(function (ch) { p[ch] = p[ch] || {}; Object.keys(KINDS).forEach(function (k) { if (p[ch][k] === undefined) p[ch][k] = d[ch][k]; }); });
+    return p;
+  }
+  function couponUsable(c, today) { return c['状態'] === '未使用' && (!c['有効期限'] || c['有効期限'] >= today); }
+
+  var NOTICE = '表示は通常料金です。キャンペーン適用後の金額は、お電話でご案内します。';
+  function noticeOf(store) { return store['料金注意書き表示'] === '×' ? '' : (store['料金注意書き'] || NOTICE); }
+  // キャンペーン料金が入っていて、終了日をすぎていなければそちらを使う
+  function campOn(m, today) { return m['キャンペーン料金'] !== '' && m['キャンペーン料金'] != null && num(m['キャンペーン料金']) < num(m['料金']) && (!m['キャンペーン終了日'] || m['キャンペーン終了日'] >= today); }
+  function priceOf(m, today) { return campOn(m, today) ? num(m['キャンペーン料金']) : num(m['料金']); }
+  function warnDaysOf(store) { var v = store['クーポン期限お知らせ日数']; return v === '' || v == null ? 7 : Math.max(0, Math.floor(num(v))); }
+
+  // URLで配るクーポンを、そのお客様（uid）のものにする。1人1回だけ
+  function claimGift(db, store, uid, token, env) {
+    var g = one(db, 'クーポン企画', str(token, 60)), today = env.today();
+    if (!g || g['店舗'] !== store.id) return { ok: false, msg: 'このクーポンは、こちらの店舗では受け取れません。' };
+    var got = db.all('クーポン').filter(function (c) { return c['企画ID'] === g.id; });
+    var mine = got.filter(function (c) { return c.uid === uid; })[0];
+    if (mine) return { ok: false, already: true, msg: 'このクーポンは受け取り済みです。', name: g['クーポン名'], amount: num(g['割引額']) };
+    if (g['状態'] !== '配布中') return { ok: false, msg: 'このクーポンの配布は終わりました。' };
+    if (g['受取期限'] && g['受取期限'] < today) return { ok: false, msg: 'このクーポンは受け取りの期限をすぎています。' };
+    if (g['有効期限'] && g['有効期限'] < today) return { ok: false, msg: 'このクーポンは有効期限をすぎています。' };
+    if (num(g['上限数']) > 0 && got.length >= num(g['上限数'])) return { ok: false, msg: 'このクーポンは配布数に達しました。' };
+    db.add('クーポン', { id: env.id('C'), '店舗': store.id, uid: uid, 'クーポン名': g['クーポン名'], '割引額': g['割引額'], '有効期限': g['有効期限'],
+      '状態': '未使用', '使用日時': '', '使用者': '', '受付ID': '', '発行日時': env.now(), '企画ID': g.id });
+    return { ok: true, name: g['クーポン名'], amount: num(g['割引額']), expires: g['有効期限'] };
+  }
+
+  /* ---------- お客様 ---------- */
+  function custOrder(o) {
+    return { id: o.id, menus: o['メニュー'], total: num(o['見積合計']), wishDays: o['希望曜日'],
+      wishTime: o['希望時間帯'], memo: o['メモ'], status: o['状態'], date: o['作業日'], time: o['作業時間'],
+      coupon: o['使用クーポン'], discount: num(o['割引額']), at: o['受付日時'] };
+  }
+  function custCoupon(c) { return { id: c.id, name: c['クーポン名'], amount: num(c['割引額']), expires: c['有効期限'], status: c['状態'], usedAt: c['使用日時'] }; }
+
+  function customer(req, env) {
+    var db = env.db, a = req.action, store = getStore(db, req.store), uid = str(req.uid, 80);
+    if (!/^[\w\-]{6,80}$/.test(uid)) err('LINEのメニューから開き直してください。');
+    var cid = store.id + ':' + uid, cust = one(db, '顧客', cid), today = env.today(), now = env.now();
+    var mine = function (t) { return db.all(t).filter(function (r) { return r['店舗'] === store.id && r['uid'] === uid; }); };
+
+    if (a === 'init') {
+      var lineName = str(req.name, 60);
+      if (/^\[\[.*\]\]$/.test(lineName)) lineName = ''; // 変数が置き換わらずに届いたときは捨てる
+      if (!cust) {
+        cust = { id: cid, '店舗': store.id, uid: uid, 'LINE名': lineName, '氏名': '', '電話': '', '住所': '', '初回日時': now, '最終アクセス': now };
+        db.add('顧客', cust);
+      } else {
+        var patch = { '最終アクセス': now }; if (lineName && lineName !== cust['LINE名']) patch['LINE名'] = lineName;
+        db.set('顧客', cid, patch); cust = one(db, '顧客', cid);
+      }
+      var gift = req.gift ? claimGift(db, store, uid, req.gift, env) : null;
+      return {
+        today: today, gift: gift, parking: PARKING,
+        store: { id: store.id, name: store['店舗名'], tel: store['電話'], note: store['案内文'], warnDays: warnDaysOf(store), priceNotice: noticeOf(store) },
+        menus: (function () {
+          var ops = optionsOf(db);
+          return menusOf(db, store.id).map(function (m) {
+            return { id: m.id, cat: m['カテゴリ'], name: m['メニュー名'], price: priceOf(m, today), base: num(m['料金']), camp: campOn(m, today), campUntil: campOn(m, today) ? (m['キャンペーン終了日'] || '') : '', unit: m['単位'] || '', desc: m['説明'] || '', free: m['自由入力'] === '○',
+              opts: ops.filter(function (o) { return o['メニューID'] === m.id; }).map(function (o) { return { id: o.id, name: o['オプション名'], price: num(o['料金']), desc: o['説明'] || '' }; }) };
+          });
+        })(),
+        me: { lineName: cust['LINE名'], name: cust['氏名'], tel: cust['電話'], addr: cust['住所'] },
+        orders: mine('受付').map(custOrder).reverse(),
+        coupons: mine('クーポン').map(custCoupon).reverse(),
+        nexts: mine('リマインド').filter(function (r) { return r['状態'] === '待機'; }).map(function (r) { return { menu: r['メニュー名'], date: r['予定日'] }; })
+      };
+    }
+    if (!cust) err('最初の画面から開き直してください。');
+
+    if (a === 'order') {
+      // items: [{ id: メニューID, qty: 台数, opts: [オプションID] }]　金額はここで計算し直す（画面の数字は信用しない）
+      var all = menusOf(db, store.id), ops = optionsOf(db), lines = [], mids = [], total = 0;
+      (Array.isArray(req.items) ? req.items : []).slice(0, 30).forEach(function (it) {
+        it = it || {};
+        var m = all.filter(function (x) { return x.id === String(it.id); })[0];
+        if (!m || mids.indexOf(m.id) >= 0) return;
+        var unit = m['単位'] || '', qty = unit ? Math.min(Math.max(Math.floor(num(it.qty)) || 1, 1), 20) : 1;
+        var want = (Array.isArray(it.opts) ? it.opts : []).map(String);
+        var po = ops.filter(function (o) { return o['メニューID'] === m.id && want.indexOf(o.id) >= 0; });
+        // オプションは台数ぶん掛ける
+        total += (priceOf(m, today) + po.reduce(function (s, o) { return s + num(o['料金']); }, 0)) * qty;
+        var free = m['自由入力'] === '○' ? str(it.text, 200) : '';
+        if (m['自由入力'] === '○' && !free) err('「' + m['メニュー名'] + '」の内容をご入力ください。');
+        lines.push(m['メニュー名'] + (free ? '（' + free + '）' : '') + (unit ? ' ×' + qty + unit : '') + (po.length ? '［' + po.map(function (o) { return o['オプション名']; }).join('・') + '］' : ''));
+        mids.push(m.id);
+      });
+      if (!lines.length) err('メニューを1つ以上お選びください。');
+      var name = str(req.name, 60), tel = str(req.tel, 20), addr = str(req.addr, 200);
+      if (!name) err('お名前をご入力ください。');
+      if (!/^[\d\-+() ]{9,20}$/.test(tel)) err('電話番号をご確認ください。');
+      if (!addr) err('ご住所をご入力ください。');
+      var workAddr = str(req.workAddr, 200), parking = str(req.parking, 20);
+      if (PARKING.indexOf(parking) < 0) parking = ''; // 任意
+      var picks = (Array.isArray(req.wishDays) ? req.wishDays : []).map(String);
+      var wishDays = ['月', '火', '水', '木', '金', '土', '日'].filter(function (d) { return picks.indexOf(d) >= 0; }).join('・'); // 任意
+      if (!wishDays && picks.indexOf('特にない') >= 0) wishDays = '特にない';
+      var o = { id: env.id('R'), '店舗': store.id, uid: uid, 'LINE名': cust['LINE名'], '氏名': name, '電話': tel, '住所': addr, '作業住所': workAddr, '駐車場': parking,
+        'メニュー': lines.join('、'), 'メニューID': mids.join(','), '見積合計': String(total),
+        '希望曜日': wishDays, '希望時間帯': str(req.wishTime, 20), 'メモ': str(req.memo, 500),
+        '状態': ST.NEW, '作業日': '', '作業時間': '', '完了日時': '', '使用クーポン': '', '割引額': '', '受付日時': now };
+      db.add('受付', o);
+      db.set('顧客', cid, { '氏名': name, '電話': tel, '住所': addr });
+      env.customer(store.id, uid, 'received');
+      env.admins(store.id, 'new', '【' + store['店舗名'] + '】新規受付', name + '様　' + o['メニュー']);
+      return { id: o.id };
+    }
+
+    if (a === 'cancel') {
+      var oc = one(db, '受付', str(req.orderId, 40));
+      if (!oc || oc['店舗'] !== store.id || oc.uid !== uid) err('受付が見つかりません。');
+      if (oc['状態'] !== ST.NEW && oc['状態'] !== ST.FIX) err('この受付はキャンセルできません。お電話でご連絡ください。');
+      db.set('受付', oc.id, { '状態': ST.CANCEL });
+      env.customer(store.id, uid, 'canceled');
+      env.admins(store.id, 'cancel', '【' + store['店舗名'] + '】キャンセル', oc['氏名'] + '様　' + oc['メニュー']);
+      return {};
+    }
+
+    if (a === 'useCoupon') { // 作業当日だけ押せる
+      var ou = one(db, '受付', str(req.orderId, 40)), c = one(db, 'クーポン', str(req.couponId, 40));
+      if (!ou || ou['店舗'] !== store.id || ou.uid !== uid) err('受付が見つかりません。');
+      if (!c || c['店舗'] !== store.id || c.uid !== uid) err('クーポンが見つかりません。');
+      if ((ou['状態'] !== ST.FIX && ou['状態'] !== ST.DONE) || ou['作業日'] !== today) err('クーポンは作業当日だけお使いいただけます。');
+      if (ou['使用クーポン']) err('この受付ではすでにクーポンを使っています。');
+      if (!couponUsable(c, today)) err('このクーポンは使えません（使用済み、または期限切れ）。');
+      db.set('クーポン', c.id, { '状態': '使用済', '使用日時': now, '使用者': '本人', '受付ID': ou.id });
+      db.set('受付', ou.id, { '使用クーポン': c['クーポン名'], '割引額': c['割引額'] });
+      env.admins(store.id, 'coupon', '【' + store['店舗名'] + '】クーポン使用', ou['氏名'] + '様　' + c['クーポン名'] + '（' + c['割引額'] + '円引き）');
+      return { name: c['クーポン名'], amount: num(c['割引額']), usedAt: now };
+    }
+    err('不明な操作です。');
+  }
+
+  /* ---------- 管理者 ---------- */
+  function admin(req, env) {
+    var db = env.db, a = req.action, key = str(req.key, 80), today = env.today(), now = env.now();
+    var ad = key ? db.all('管理者').filter(function (x) { return x['パスコード'] && x['パスコード'] === key; })[0] : null;
+    if (!ad) err('パスコードが違います。');
+    var stores = db.all('店舗').filter(function (s) { return !ad['店舗'] || ad['店舗'].split(',').indexOf(s.id) >= 0; });
+    var can = function (sid) { return stores.some(function (s) { return s.id === sid; }); };
+    var storeName = function (sid) { var s = one(db, '店舗', sid); return s ? s['店舗名'] : sid; };
+    var getOrder = function () { var o = one(db, '受付', str(req.orderId, 40)); if (!o || !can(o['店舗'])) err('受付が見つかりません。'); return o; };
+
+    if (a === 'adminData') {
+      var sid = str(req.store, 40) || (stores[0] && stores[0].id);
+      if (!can(sid)) err('この店舗は見られません。');
+      var inStore = function (t) { return db.all(t).filter(function (r) { return r['店舗'] === sid; }); };
+      var lineUid = json(ad['LINEuid'], {});
+      return {
+        today: today, store: sid, kinds: KINDS,
+        stores: stores.map(function (s) { return { id: s.id, name: s['店舗名'] }; }),
+        orders: inStore('受付').reverse(), customers: inStore('顧客').reverse(),
+        coupons: inStore('クーポン').reverse(), reminders: inStore('リマインド').reverse(),
+        parking: PARKING, warnDays: warnDaysOf(one(db, '店舗', sid)),
+        storeInfo: (function () { var s = one(db, '店舗', sid); return { tel: s['電話'], note: s['案内文'], noticeOn: s['料金注意書き表示'] !== '×', noticeText: s['料金注意書き'] || NOTICE }; })(),
+        menus: (function () {
+          var ops = db.all('オプション').slice().sort(function (a, b) { return num(a['表示順']) - num(b['表示順']); });
+          return db.all('メニュー').filter(function (m) { return !m['店舗'] || m['店舗'] === sid; })
+            .sort(function (a, b) { return num(a['表示順']) - num(b['表示順']); })
+            .map(function (m) { var c = Object.assign({}, m); delete c._row; c.opts = ops.filter(function (o) { return o['メニューID'] === m.id; }).map(function (o) { var x = Object.assign({}, o); delete x._row; return x; }); return c; });
+        })(),
+        gifts: inStore('クーポン企画').reverse().map(function (g) {
+          var c = Object.assign({}, g); delete c._row;
+          c.count = db.all('クーポン').filter(function (x) { return x['企画ID'] === g.id; }).length; return c;
+        }),
+        me: { name: ad['名前'], prefs: prefsOf(ad), pushCount: json(ad['プッシュ端末'], []).length,
+          line: stores.map(function (s) { return { id: s.id, name: s['店舗名'], linked: !!lineUid[s.id] }; }) }
+      };
+    }
+    if (a === 'adminSetDate') {
+      var o1 = getOrder(), d = str(req.date, 10);
+      if (!isYmd(d)) err('作業日を選んでください。');
+      if (o1['状態'] === ST.DONE || o1['状態'] === ST.CANCEL) err('この受付は日程を変えられません。');
+      db.set('受付', o1.id, { '状態': ST.FIX, '作業日': d, '作業時間': str(req.time, 20) });
+      env.customer(o1['店舗'], o1.uid, 'confirmed');
+      env.admins(o1['店舗'], 'confirm', '【' + storeName(o1['店舗']) + '】日程確定', o1['氏名'] + '様　' + d + ' ' + str(req.time, 20));
+      return {};
+    }
+    if (a === 'adminFinish') { // 作業終了 → リマインドのカウント開始
+      var o2 = getOrder();
+      if (o2['状態'] !== ST.FIX && o2['状態'] !== ST.NEW) err('この受付は終了にできません。');
+      db.set('受付', o2.id, { '状態': ST.DONE, '作業日': o2['作業日'] || today, '完了日時': now });
+      var ms = db.all('メニュー'), ids2 = o2['メニューID'].split(',');
+      ms.filter(function (m) { return ids2.indexOf(m.id) >= 0 && num(m['リマインド月数']) > 0; }).forEach(function (m) {
+        // 同じメニューの古い待機分は取り消して、今回の完了日から数え直す
+        db.all('リマインド').filter(function (r) { return r['店舗'] === o2['店舗'] && r.uid === o2.uid && r['メニュー名'] === m['メニュー名'] && r['状態'] === '待機'; })
+          .forEach(function (r) { db.set('リマインド', r.id, { '状態': '取消' }); });
+        db.add('リマインド', { id: env.id('M'), '店舗': o2['店舗'], uid: o2.uid, '受付ID': o2.id, 'メニュー名': m['メニュー名'],
+          '予定日': addMonths(today, num(m['リマインド月数'])), '状態': '待機', '送信日時': '' });
+      });
+      env.customer(o2['店舗'], o2.uid, 'done');
+      return {};
+    }
+    if (a === 'adminUnfinish') {
+      var o3 = getOrder();
+      if (o3['状態'] !== ST.DONE) err('作業完了の受付だけ取り消せます。');
+      db.set('受付', o3.id, { '状態': ST.FIX, '完了日時': '' });
+      db.all('リマインド').filter(function (r) { return r['受付ID'] === o3.id && r['状態'] === '待機'; })
+        .forEach(function (r) { db.set('リマインド', r.id, { '状態': '取消' }); });
+      return {};
+    }
+    if (a === 'adminCancel') {
+      var o4 = getOrder();
+      if (o4['状態'] === ST.DONE) err('作業完了の受付はキャンセルできません。');
+      db.set('受付', o4.id, { '状態': ST.CANCEL });
+      env.customer(o4['店舗'], o4.uid, 'canceled');
+      return {};
+    }
+    if (a === 'adminUseCoupon') { // 管理者は日付の制限なし
+      var o5 = getOrder(), c5 = one(db, 'クーポン', str(req.couponId, 40));
+      if (!c5 || c5['店舗'] !== o5['店舗'] || c5.uid !== o5.uid) err('クーポンが見つかりません。');
+      if (o5['使用クーポン']) err('この受付ではすでにクーポンを使っています。');
+      if (!couponUsable(c5, today)) err('このクーポンは使えません（使用済み、または期限切れ）。');
+      db.set('クーポン', c5.id, { '状態': '使用済', '使用日時': now, '使用者': ad['名前'], '受付ID': o5.id });
+      db.set('受付', o5.id, { '使用クーポン': c5['クーポン名'], '割引額': c5['割引額'] });
+      return {};
+    }
+    if (a === 'adminUndoCoupon') {
+      var o6 = getOrder();
+      var c6 = db.all('クーポン').filter(function (c) { return c['受付ID'] === o6.id && c['状態'] === '使用済'; })[0];
+      if (!c6) err('取り消せるクーポンがありません。');
+      db.set('クーポン', c6.id, { '状態': '未使用', '使用日時': '', '使用者': '', '受付ID': '' });
+      db.set('受付', o6.id, { '使用クーポン': '', '割引額': '' });
+      return {};
+    }
+    if (a === 'adminIssueCoupon') {
+      var s7 = str(req.store, 40); if (!can(s7)) err('この店舗は見られません。');
+      var title = str(req.title, 60), amount = num(req.amount), exp = str(req.expires, 10);
+      if (!title) err('クーポン名を入れてください。');
+      if (amount <= 0) err('割引額を入れてください。');
+      if (exp && !isYmd(exp)) err('有効期限をご確認ください。');
+      var targets = req.uid ? [str(req.uid, 80)] : db.all('顧客').filter(function (c) { return c['店舗'] === s7; }).map(function (c) { return c.uid; });
+      if (!targets.length) err('対象のお客様がいません。');
+      targets.forEach(function (u) {
+        db.add('クーポン', { id: env.id('C'), '店舗': s7, uid: u, 'クーポン名': title, '割引額': String(amount), '有効期限': exp,
+          '状態': '未使用', '使用日時': '', '使用者': '', '受付ID': '', '発行日時': now, '企画ID': '' });
+        env.customer(s7, u, 'coupon');
+      });
+      return { count: targets.length };
+    }
+    if (a === 'adminGiftCreate') { // URLで配るクーポンを作る（受け取った人のuidに結びつく）
+      var s9 = str(req.store, 40); if (!can(s9)) err('この店舗は見られません。');
+      var gt = str(req.title, 60), ga = num(req.amount), ge = str(req.expires, 10), gu = str(req.claimUntil, 10);
+      if (!gt) err('クーポン名を入れてください。');
+      if (ga <= 0) err('割引額を入れてください。');
+      if ((ge && !isYmd(ge)) || (gu && !isYmd(gu))) err('日付をご確認ください。');
+      var gid = env.id('G') + env.id('').slice(-6); // 当てずっぽうで開けない長さにする
+      db.add('クーポン企画', { id: gid, '店舗': s9, 'クーポン名': gt, '割引額': String(ga), '有効期限': ge, '受取期限': gu,
+        '上限数': num(req.limit) > 0 ? String(Math.floor(num(req.limit))) : '', '案内文': str(req.message, 500), '状態': '配布中', '作成日時': now });
+      return { id: gid };
+    }
+    if (a === 'adminGiftToggle') {
+      var g1 = one(db, 'クーポン企画', str(req.id, 60)); if (!g1 || !can(g1['店舗'])) err('クーポンが見つかりません。');
+      db.set('クーポン企画', g1.id, { '状態': g1['状態'] === '配布中' ? '停止' : '配布中' }); return {};
+    }
+    if (a === 'adminStoreSet') { // 店舗ごとの表示設定（送られてきた項目だけ変える）
+      var s10 = str(req.store, 40), sp = {}; if (!can(s10)) err('この店舗は見られません。');
+      if (req.warnDays != null) sp['クーポン期限お知らせ日数'] = String(Math.min(60, Math.max(0, Math.floor(num(req.warnDays)))));
+      if (req.tel != null) sp['電話'] = str(req.tel, 20);
+      if (req.note != null) sp['案内文'] = str(req.note, 300);
+      if (req.noticeOn != null) sp['料金注意書き表示'] = req.noticeOn ? '○' : '×';
+      if (req.noticeText != null) sp['料金注意書き'] = str(req.noticeText, 200);
+      db.set('店舗', s10, sp); return {};
+    }
+    if (a === 'adminPasscode') { // 自分のパスコードを変える
+      var np = str(req.newKey, 40);
+      if (!/^[0-9A-Za-z]{4,40}$/.test(np)) err('パスコードは半角の英数字4文字以上にしてください。');
+      if (db.all('管理者').some(function (x) { return x.id !== ad.id && x['パスコード'] === np; })) err('そのパスコードは使えません。別のものにしてください。');
+      db.set('管理者', ad.id, { 'パスコード': np }); return {};
+    }
+    if (a === 'adminMenuSave') { // メニューの追加・編集（消さずに「非公開」にする）
+      var s11 = str(req.store, 40), mi = req.menu || {}; if (!can(s11)) err('この店舗は見られません。');
+      var mrow = { 'カテゴリ': str(mi.cat, 30) || 'その他', 'メニュー名': str(mi.name, 60), '料金': String(Math.max(0, Math.floor(num(mi.price)))),
+        'キャンペーン料金': mi.campPrice === '' || mi.campPrice == null ? '' : String(Math.max(0, Math.floor(num(mi.campPrice)))), 'キャンペーン終了日': isYmd(str(mi.campUntil, 10)) ? str(mi.campUntil, 10) : '',
+        '単位': str(mi.unit, 6),
+        '説明': str(mi.desc, 200), '自由入力': mi.free ? '○' : '', 'リマインド月数': String(Math.min(60, Math.max(0, Math.floor(num(mi.months))))),
+        '表示順': String(Math.floor(num(mi.order))), '公開': mi.pub === false ? '×' : '○' };
+      if (!mrow['メニュー名']) err('メニュー名を入れてください。');
+      if (mi.id) {
+        var m0 = one(db, 'メニュー', str(mi.id, 40));
+        if (!m0 || (m0['店舗'] && m0['店舗'] !== s11)) err('メニューが見つかりません。');
+        db.set('メニュー', m0.id, mrow); return { id: m0.id };
+      }
+      mrow.id = env.id('m'); mrow['店舗'] = mi.onlyThisStore ? s11 : '';
+      if (!num(mi.order)) mrow['表示順'] = String(db.all('メニュー').reduce(function (x, m) { return Math.max(x, num(m['表示順'])); }, 0) + 10);
+      db.add('メニュー', mrow); return { id: mrow.id };
+    }
+    if (a === 'adminOptionSave') {
+      var s12 = str(req.store, 40), oi = req.option || {}; if (!can(s12)) err('この店舗は見られません。');
+      var orow = { 'オプション名': str(oi.name, 60), '料金': String(Math.max(0, Math.floor(num(oi.price)))), '説明': str(oi.desc, 200),
+        '表示順': String(Math.floor(num(oi.order))), '公開': oi.pub === false ? '×' : '○' };
+      if (!orow['オプション名']) err('オプション名を入れてください。');
+      var o0 = oi.id ? one(db, 'オプション', str(oi.id, 40)) : null;
+      var pm = one(db, 'メニュー', o0 ? o0['メニューID'] : str(oi.menuId, 40));
+      if ((oi.id && !o0) || !pm || (pm['店舗'] && pm['店舗'] !== s12)) err('メニューが見つかりません。');
+      if (o0) { if (oi.order == null || oi.order === '') delete orow['表示順']; db.set('オプション', o0.id, orow); return { id: o0.id }; }
+      orow.id = env.id('p'); orow['メニューID'] = pm.id;
+      if (!num(oi.order)) orow['表示順'] = String(db.all('オプション').reduce(function (x, o) { return Math.max(x, num(o['表示順'])); }, 0) + 10);
+      db.add('オプション', orow); return { id: orow.id };
+    }
+    if (a === 'adminPrefs') {
+      var p = defaultPrefs(), inp = req.prefs || {};
+      ['line', 'push'].forEach(function (ch) { Object.keys(KINDS).forEach(function (k) { p[ch][k] = !!(inp[ch] && inp[ch][k]); }); });
+      db.set('管理者', ad.id, { '通知設定': JSON.stringify(p) }); return {};
+    }
+    if (a === 'adminLinkLine') { // その店舗のLINEから管理アプリを開いたときに、通知の宛先として覚える
+      var s8 = str(req.store, 40), u8 = str(req.uid, 80);
+      if (!can(s8) || !/^[\w\-]{6,80}$/.test(u8)) return {};
+      var lu = json(ad['LINEuid'], {}); if (lu[s8] !== u8) { lu[s8] = u8; db.set('管理者', ad.id, { 'LINEuid': JSON.stringify(lu) }); }
+      return {};
+    }
+    if (a === 'adminPushToken') {
+      var tk = str(req.token, 400), list = json(ad['プッシュ端末'], []);
+      if (req.remove) list = list.filter(function (t) { return t !== tk; });
+      else if (tk && list.indexOf(tk) < 0) list = list.concat([tk]).slice(-10);
+      db.set('管理者', ad.id, { 'プッシュ端末': JSON.stringify(list) }); return { count: list.length };
+    }
+    err('不明な操作です。');
+  }
+
+  function handle(req, env) {
+    req = req || {};
+    return String(req.action || '').indexOf('admin') === 0 ? admin(req, env) : customer(req, env);
+  }
+
+  // 毎日1回：予定日が来たリマインドを送る
+  function runReminders(env) {
+    var db = env.db, today = env.today(), n = 0;
+    db.all('リマインド').filter(function (r) { return r['状態'] === '待機' && r['予定日'] && r['予定日'] <= today; }).forEach(function (r) {
+      env.customer(r['店舗'], r.uid, 'remind');
+      db.set('リマインド', r.id, { '状態': '送信済', '送信日時': env.now() });
+      var s = one(db, '店舗', r['店舗']), c = one(db, '顧客', r['店舗'] + ':' + r.uid);
+      env.admins(r['店舗'], 'remind', '【' + (s ? s['店舗名'] : r['店舗']) + '】リマインド送信', ((c && c['氏名']) || 'お客様') + '様　' + r['メニュー名']);
+      n++;
+    });
+    return n;
+  }
+
+  // 管理者へ知らせる相手の一覧を作る（LINEとプッシュの宛先）
+  function adminTargets(db, storeId, kind) {
+    var out = [];
+    db.all('管理者').forEach(function (ad) {
+      if (ad['店舗'] && ad['店舗'].split(',').indexOf(storeId) < 0) return;
+      var p = prefsOf(ad), lu = json(ad['LINEuid'], {});
+      out.push({ id: ad.id, name: ad['名前'], lineUid: p.line[kind] ? (lu[storeId] || '') : '', pushTokens: p.push[kind] ? json(ad['プッシュ端末'], []) : [] });
+    });
+    return out;
+  }
+
+  // 最初のデータ（店舗とメニューは仮。スプシで書きかえる）
+  function seed(db, passcode) {
+    db.add('店舗', { id: 'ogaki', '店舗名': 'おそうじ本舗 大垣墨俣店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '' });
+    db.add('店舗', { id: 'inazawa', '店舗名': 'おそうじ本舗 稲沢店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '' });
+    // 料金は公式サイトの表示価格（税込）を写したもの。店舗の実際の価格に合わせて管理アプリから直す
+    // [カテゴリ, メニュー名, 料金, 単位（入れると台数を選べる）, リマインド月数, 自由入力, [[オプション名, 料金], …]]
+    var n = 0;
+    [['エアコン', '壁掛けエアコン（お掃除機能なし）', 14300, '台', 12, '', [['完全分解洗浄', 8800], ['防カビチタンコーティング', 3300, 'オススメ‼'], ['室外機クリーニング', 5500, '※設置状況によりクリーニング出来ない場合があります。'], ['室外機防虫キャップ', 1100], ['スチーム除菌', 1100]]],
+     ['エアコン', '壁掛けエアコン（お掃除機能付き）', 24200, '台', 12, '', [['完全分解洗浄', 8800], ['防カビチタンコーティング', 3300, 'オススメ‼'], ['室外機クリーニング', 5500, '※設置状況によりクリーニング出来ない場合があります。'], ['室外機防虫キャップ', 1100], ['スチーム除菌', 1100]]],
+     ['キッチン', 'レンジフード・換気扇', 19800, '', 12, '', [['コンロセット', 5500], ['食器洗い乾燥機クリーニングセット', 8800], ['お掃除機能（自動洗浄）付きレンジフード', 6600], ['アイランド型', 2200]]],
+     ['キッチン', 'キッチン', 19800, '', 12, '', [['お手入れ簡単コーティング', 9900], ['食器洗い乾燥機クリーニングセット', 8800], ['シンク研磨＆撥水コート仕上げ', 4400]]],
+     ['水まわり', '浴室', 19800, '', 6, '', [['エプロン内部高圧洗浄＆防カビ仕上げ', 7700], ['浴室乾燥機クリーニング', 7700], ['浴室防カビコート', 3300], ['鏡の水アカ除去＆コーティング仕上げ', 3300], ['鏡の水アカ除去＆曇り止めフィルム仕上げ', 5500], ['追い焚き配管除菌クリーニング', 22000]]],
+     ['水まわり', 'トイレ', 9900, '', 6, '', [['お手入れ簡単コーティング', 5500], ['トイレ換気扇クリーニング', 3300], ['便器追加', 5500], ['床ワックス塗布', 1100]]],
+     ['水まわり', '洗面台', 9350, '', 6, '', [['お手入れ簡単コーティング', 5500], ['横幅1.2m以上', 2200]]],
+     ['その他', 'その他・相談したい', 0, '', 0, '○', []]].forEach(function (m, i) {
+      db.add('メニュー', { id: 'm' + (i + 1), '店舗': '', 'カテゴリ': m[0], 'メニュー名': m[1], '料金': String(m[2]), 'キャンペーン料金': '', 'キャンペーン終了日': '', '単位': m[3], '説明': '', '自由入力': m[5],
+        'リマインド月数': String(m[4]), '表示順': String((i + 1) * 10), '公開': '○' });
+      m[6].forEach(function (o) { n++; db.add('オプション', { id: 'p' + n, 'メニューID': 'm' + (i + 1), 'オプション名': o[0], '料金': String(o[1]), '説明': o[2] || '', '表示順': String(n * 10), '公開': '○' }); });
+    });
+    db.add('管理者', { id: 'a1', '名前': 'オーナー', 'パスコード': passcode, '店舗': '', 'LINEuid': '', 'プッシュ端末': '', '通知設定': '' });
+  }
+
+  return { handle: handle, runReminders: runReminders, adminTargets: adminTargets, seed: seed, TABLES: TABLES, KINDS: KINDS, PARKING: PARKING, ST: ST, addMonths: addMonths };
+})();
+
+/* おそうじ本舗 受付アプリ ― GAS側（スプレッドシートに紐づけて使う）
+ * もう1つのファイル core.gs（= core.js と同じ内容）と一緒に貼ります（_全文.gs.txt は2つをつなげた貼り付け用）。
+ * 単独のApps Scriptプロジェクトとして動かし、スプレッドシートは setup が作ります。
+ *
+ * スクリプトプロパティ（URLや鍵はここだけに置く。コードやシートには書かない）
+ *   BEACON_<店舗ID>_<種類>   例: BEACON_INAZAWA_RECEIVED = https://autosns.jp/api/call-beacon/xxxx/
+ *     お客様向けの種類: RECEIVED(受付完了) CONFIRMED(日程確定) CANCELED(キャンセル) DONE(作業完了のお礼)
+ *                       COUPON(クーポンが届いた) REMIND(○か月後のリマインド)
+ *     管理者向けの種類: ADMIN_NEW ADMIN_CANCEL ADMIN_CONFIRM ADMIN_COUPON ADMIN_REMIND
+ *                       （個別に無ければ BEACON_<店舗ID>_ADMIN を使う）
+ *     ※ 末尾は「/」まで。uid はこちらで足します。設定の無い種類は送らないだけでエラーにはなりません。
+ *   FCM_SERVICE_ACCOUNT      Firebase のサービスアカウントJSON（プッシュ通知を使うときだけ）
+ *   ADMIN_URL                管理アプリのURL（プッシュ通知を押したときに開く先）
+ */
+var TZ = 'Asia/Tokyo';
+
+/* ---------- 入口 ---------- */
+var VERSION = 'osouji-uketsuke v1';
+function doGet() { return out_({ ok: true, data: VERSION }); }
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var req = JSON.parse(e.postData.contents);
+    lock.waitLock(25000);
+    var env = makeEnv_();
+    var data = Core.handle(req, env);
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+    env.flushNotices(); // 通知はシートの書き込みが終わってから
+    return out_({ ok: true, data: data });
+  } catch (err) {
+    try { lock.releaseLock(); } catch (x) {}
+    if (!err.user) console.error(err && err.stack || err);
+    return out_({ ok: false, error: err.user ? err.message : 'うまく処理できませんでした。時間をおいてもう一度お試しください。' });
+  }
+}
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ---------- 毎日のリマインド（installTrigger で毎朝10時台に動く） ---------- */
+function dailyReminders() {
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  var env = makeEnv_(), n = Core.runReminders(env);
+  SpreadsheetApp.flush(); lock.releaseLock();
+  env.flushNotices();
+  console.log('リマインド送信: ' + n + '件');
+}
+
+/* ---------- 環境（シートの読み書きと通知） ---------- */
+function makeEnv_() {
+  var notices = [], db = sheetDb_();
+  return {
+    db: db,
+    now: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); },
+    today: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); },
+    id: function (p) { return p + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 6); },
+    customer: function (store, uid, kind) { notices.push({ to: 'customer', store: store, uid: uid, kind: kind }); },
+    admins: function (store, kind, title, body) {
+      Core.adminTargets(db, store, kind).forEach(function (t) {
+        if (t.lineUid) notices.push({ to: 'adminLine', store: store, uid: t.lineUid, kind: kind });
+        t.pushTokens.forEach(function (tk) { notices.push({ to: 'push', adminId: t.id, token: tk, title: title, body: body }); });
+      });
+    },
+    flushNotices: function () {
+      notices.forEach(function (n) {
+        try {
+          if (n.to === 'customer') beacon_(n.store, n.kind.toUpperCase(), n.uid);
+          else if (n.to === 'adminLine') beacon_(n.store, 'ADMIN_' + n.kind.toUpperCase(), n.uid, 'ADMIN');
+          else if (n.to === 'push') push_(n);
+        } catch (err) { console.error('通知の失敗', n.to, n.kind || '', String(err)); }
+      });
+    }
+  };
+}
+
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
+
+// プロラインの実行URL（call-beacon）を叩く
+// 注意: プロライン側の各ステップは「連続送信の間隔」を0分にしておくこと（そうしないと2回目以降が黙って届かない）
+function beacon_(store, kind, uid, fallbackKind) {
+  var S = String(store).toUpperCase();
+  var base = prop_('BEACON_' + S + '_' + kind) || (fallbackKind ? prop_('BEACON_' + S + '_' + fallbackKind) : '');
+  if (!base || !uid) return;
+  var res = UrlFetchApp.fetch(base.replace(/\/+$/, '') + '/' + encodeURIComponent(uid), { muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) console.error('beacon ' + kind + ' → ' + res.getResponseCode());
+}
+
+/* ---------- プッシュ通知（Firebase FCM） ---------- */
+function fcmAccessToken_(sa) {
+  var cache = CacheService.getScriptCache(), hit = cache.get('fcm_token');
+  if (hit) return hit;
+  var b64 = function (o) { return Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, ''); };
+  var now = Math.floor(Date.now() / 1000);
+  var head = b64({ alg: 'RS256', typ: 'JWT' });
+  var claim = b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  var sig = Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key)).replace(/=+$/, '');
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig } });
+  var tok = JSON.parse(res.getContentText()).access_token;
+  if (!tok) throw new Error('FCMの認証に失敗: ' + res.getResponseCode());
+  cache.put('fcm_token', tok, 3000);
+  return tok;
+}
+function push_(n) {
+  var raw = prop_('FCM_SERVICE_ACCOUNT'); if (!raw) return;
+  var sa = JSON.parse(raw), link = prop_('ADMIN_URL');
+  var msg = { message: { token: n.token, webpush: { notification: { title: n.title, body: n.body, icon: link ? link.replace(/[^\/]*$/, '') + 'icon-192.png' : undefined } } } };
+  if (link) msg.message.webpush.fcm_options = { link: link };
+  var res = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', { method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + fcmAccessToken_(sa) }, payload: JSON.stringify(msg), muteHttpExceptions: true });
+  var code = res.getResponseCode();
+  if (code === 404 || code === 400) removeToken_(n.adminId, n.token); // もう使えない端末は名簿から外す
+  else if (code >= 300) console.error('push → ' + code + ' ' + res.getContentText().slice(0, 200));
+}
+function removeToken_(adminId, token) {
+  var db = sheetDb_(), ad = db.all('管理者').filter(function (a) { return a.id === adminId; })[0]; if (!ad) return;
+  var list = []; try { list = JSON.parse(ad['プッシュ端末'] || '[]'); } catch (e) {}
+  db.set('管理者', adminId, { 'プッシュ端末': JSON.stringify(list.filter(function (t) { return t !== token; })) });
+}
+
+/* ---------- シートをデータベースとして扱う ----------
+ * すべて「書式なしテキスト」で読み書きする（電話番号の先頭0が消える・日付がずれる事故を避けるため） */
+// 受付データのスプレッドシート。場所（ID）は setup が作ったときにスクリプトプロパティ SHEET_ID へ覚える
+function ss_() {
+  var id = prop_('SHEET_ID'); if (!id) throw new Error('スプレッドシートがまだありません。setup を実行してください。');
+  return SpreadsheetApp.openById(id);
+}
+function sheetDb_() {
+  var ss = ss_(), cache = {};
+  function load(t) {
+    if (cache[t]) return cache[t];
+    var sh = ss.getSheetByName(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
+    var last = sh.getLastRow(), cols = sh.getLastColumn();
+    var v = last >= 1 ? sh.getRange(1, 1, last, cols).getDisplayValues() : [[]];
+    var head = v[0], rows = [];
+    for (var i = 1; i < v.length; i++) {
+      if (!v[i][0]) continue;
+      var o = { _row: i + 1 }; head.forEach(function (h, c) { if (h) o[h] = v[i][c]; }); rows.push(o);
+    }
+    return (cache[t] = { sh: sh, head: head, rows: rows });
+  }
+  return {
+    all: function (t) { return load(t).rows; },
+    add: function (t, o) {
+      var d = load(t), row = d.sh.getLastRow() + 1;
+      var vals = d.head.map(function (h) { return o[h] == null ? '' : String(o[h]); });
+      d.sh.getRange(row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]);
+      var copy = { _row: row }; d.head.forEach(function (h, c) { if (h) copy[h] = vals[c]; }); d.rows.push(copy);
+    },
+    set: function (t, id, patch) {
+      var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+      Object.keys(patch).forEach(function (k) {
+        var c = d.head.indexOf(k); if (c < 0) return;
+        var val = patch[k] == null ? '' : String(patch[k]);
+        d.sh.getRange(r._row, c + 1).setNumberFormat('@').setValue(val); r[k] = val;
+      });
+    }
+  };
+}
+
+/* ---------- 最初に1回だけ手で実行する ---------- */
+function setup() {
+  var ss;
+  if (prop_('SHEET_ID')) ss = ss_();
+  else { // 初回はスプレッドシートを新しく作る
+    ss = SpreadsheetApp.create('おそうじ本舗 受付データ（大垣墨俣店・稲沢店）');
+    ss.setSpreadsheetTimeZone(TZ);
+    PropertiesService.getScriptProperties().setProperty('SHEET_ID', ss.getId());
+  }
+  var fresh = !ss.getSheetByName('店舗');
+  Object.keys(Core.TABLES).forEach(function (t) {
+    var sh = ss.getSheetByName(t) || ss.insertSheet(t), head = Core.TABLES[t];
+    sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
+    sh.setFrozenRows(1);
+  });
+  if (fresh) {
+    var pass = String(Math.floor(100000 + Math.random() * 900000)); // 管理アプリのパスコード（管理者シートで変えられる）
+    Core.seed(sheetDb_(), pass);
+  }
+  var first = ss.getSheetByName('シート1'); if (first && ss.getSheets().length > 1) ss.deleteSheet(first);
+  console.log('シートを用意しました: ' + ss.getUrl() + '　パスコードは「管理者」シートにあります。');
+}
+function installTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyReminders') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('dailyReminders').timeBased().everyDays(1).atHour(10).inTimezone(TZ).create();
+}
+// 外部への接続の許可を通すための確認用（初回に手で1回実行して「許可」を押す）
+function testFetch() { console.log(UrlFetchApp.fetch('https://www.google.com/generate_204', { muteHttpExceptions: true }).getResponseCode()); }
