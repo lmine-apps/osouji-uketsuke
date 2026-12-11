@@ -157,3 +157,10 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .menu:has(.camp) .pr { color: var(--red); }
 .menu .pr { max-width: 46%; }
 .pr .camp { white-space: normal; line-height: 1.4; padding: 1px 6px; }
+
+/* あいさつ・LINE未連携 */
+.hello { font-weight: 700; color: var(--navy); font-size: 17px; margin: 0 2px 12px; }
+.unlinked { text-align: center; margin-top: 24px; }
+.unlinked p { margin-top: 10px; }
+.ubadge { display: inline-block; background: #fff1f3; color: var(--red); border: 1px solid var(--red); border-radius: 6px; font-weight: 900; padding: 6px 14px; font-size: 18px; }
+.btn.line { display: flex; align-items: center; justify-content: center; background: #06c755; color: #fff; text-decoration: none; margin-top: 16px; }

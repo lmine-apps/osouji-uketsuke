@@ -7,3 +7,5 @@ self.APP_CONFIG = {
   FIREBASE: null, // { apiKey:'', authDomain:'', projectId:'', messagingSenderId:'', appId:'' }
   VAPID_KEY: ''
 };
+// URLに ?mock=1 を付けると試作モード（このブラウザの中だけで動き、スプシにもLINEにも触れない）
+try { if (/[?&]mock=1(&|$)/.test(self.location.search)) self.APP_CONFIG.GAS_URL = ''; } catch (e) {}

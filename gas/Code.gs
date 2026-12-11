@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v1';
+var VERSION = 'osouji-uketsuke v2';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -150,7 +150,12 @@ function sheetDb_() {
     set: function (t, id, patch) {
       var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
       Object.keys(patch).forEach(function (k) {
-        var c = d.head.indexOf(k); if (c < 0) return;
+        var c = d.head.indexOf(k);
+        if (c < 0) { // あとから増えた列は、見出しを足してから書く
+          if (!Core.TABLES[t] || Core.TABLES[t].indexOf(k) < 0) return;
+          c = d.head.length; d.head.push(k);
+          d.sh.getRange(1, c + 1).setNumberFormat('@').setValue(k).setFontWeight('bold').setBackground('#BBDCF9');
+        }
         var val = patch[k] == null ? '' : String(patch[k]);
         d.sh.getRange(r._row, c + 1).setNumberFormat('@').setValue(val); r[k] = val;
       });
