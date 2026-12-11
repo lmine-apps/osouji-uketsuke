@@ -29,7 +29,7 @@ var busyN_ = 0, busyT_ = null;
 function busy_(on) {
   busyN_ += on ? 1 : -1; if (busyN_ < 0) busyN_ = 0;
   var el = document.getElementById('busy');
-  if (!el) { el = document.createElement('div'); el.id = 'busy'; el.className = 'busy'; el.innerHTML = '<div class="busybar"></div><div class="busypill"><span class="spin"></span>通信中…</div>'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'busy'; el.className = 'busy'; el.innerHTML = '<div class="busybar"></div><div class="busypill"><span class="minisponge">🧽</span>通信中<span class="dots"><i>.</i><i>.</i><i>.</i></span></div>'; document.body.appendChild(el); }
   clearTimeout(busyT_);
   if (busyN_ > 0) busyT_ = setTimeout(function () { el.classList.add('on'); }, 300);
   else el.classList.remove('on');

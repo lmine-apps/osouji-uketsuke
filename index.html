@@ -7,7 +7,7 @@
 <title>おそうじ受付</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -18,7 +18,7 @@
 </header>
 
 <main class="wrap">
-  <div id="loading" class="loading"><div class="spin big"></div><div>読み込んでいます<span class="dots"><i>.</i><i>.</i><i>.</i></span></div></div>
+  <div id="loading" class="loading"><div class="clean"><span class="sp s1">✨</span><span class="sp s2">✨</span><span class="sp s3">✨</span><i class="bb b1"></i><i class="bb b2"></i><i class="bb b3"></i><i class="bb b4"></i><span class="sponge">🧽</span><div class="shine"></div></div><div>ピカピカに準備中<span class="dots"><i>.</i><i>.</i><i>.</i></span></div></div>
   <div id="fatal" class="card hidden"></div>
   <div id="unlinked" class="card unlinked hidden">
     <div class="ubadge">※LINE未連携</div>
@@ -83,9 +83,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=9"></script>
-<script src="core.js?v=9"></script>
-<script src="common.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="core.js?v=10"></script>
+<script src="common.js?v=10"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
