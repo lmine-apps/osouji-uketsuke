@@ -7,7 +7,7 @@
 <title>おそうじ受付</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -59,6 +59,7 @@
       <div class="card">
         <h2>ご希望のメニュー</h2>
         <p class="pnote hidden" id="priceNotice"></p>
+        <div id="againBox" class="again hidden"><button type="button" class="btn" id="again">前回と同じ内容を選ぶ</button><small id="againNote"></small></div>
         <div id="menus"></div>
         <div class="sum"><span>目安の合計（税込）</span><b id="total">¥0</b></div>
         <p class="note">表示の料金はすべて税込です。</p>
@@ -109,9 +110,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=21"></script>
-<script src="core.js?v=21"></script>
-<script src="common.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="core.js?v=22"></script>
+<script src="common.js?v=22"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -183,6 +184,20 @@
     $('#parking').innerHTML = D.parking.map(function (x) { return '<label class="day"><input type="radio" name="parking" value="' + esc(x) + '"' + (x === D.me.parking ? ' checked' : '') + '><span>' + esc(x) + '</span></label>'; }).join('');
     $('#name').value = D.me.name || ''; $('#tel').value = D.me.tel || ''; $('#addr').value = D.me.addr || '';
     $('#workBox').open = false;
+    // 前回の内容（いまも公開中のメニューだけ）
+    var last = (D.me.last || []).filter(function (it) { return D.menus.some(function (m) { return m.id === it.id; }); });
+    $('#againBox').classList.toggle('hidden', !last.length);
+    $('#againNote').textContent = last.length ? '前回：' + last.map(function (it) { return D.menus.filter(function (m) { return m.id === it.id; })[0].name; }).join('、') + '　※選んだあとで追加・変更できます' : '';
+    $('#again').onclick = function () {
+      last.forEach(function (it) {
+        var b = document.querySelector('#menus .mblock[data-id="' + it.id + '"]'); if (!b) return;
+        b.querySelector('.pick').checked = true;
+        var sub = b.querySelector('.sub'); if (sub) sub.classList.remove('hidden');
+        var q = b.querySelector('.q'); if (q) q.textContent = Math.min(20, Math.max(1, Number(it.qty) || 1));
+        [].forEach.call(b.querySelectorAll('.o'), function (i) { if ((it.opts || []).indexOf(i.value) >= 0) i.checked = true; });
+      });
+      calc(); toast('前回の内容を選びました。ほかのメニューも追加できます。');
+    };
   }
   // 「特にない」と曜日は同時に選べない
   $('#days').addEventListener('change', function () { $('#noDay').checked = false; });

@@ -50,7 +50,7 @@ async function api_(action, data) {
 
 /* ---------- 試作モード：スプシの代わりにこのブラウザの保存領域を使う ---------- */
 var Mock = (function () {
-  var KEY = 'osouji_mock_db_v10', PASS = '0000';
+  var KEY = 'osouji_mock_db_v12', PASS = '0000';
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
   function makeDb(data) {
     return {

@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -109,9 +109,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=21"></script>
-<script src="core.js?v=21"></script>
-<script src="common.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="core.js?v=22"></script>
+<script src="common.js?v=22"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -145,6 +145,8 @@
     var list = D.orders.filter(f[filter]);
     $('#orders').innerHTML = list.length ? list.map(orderCard).join('') : '<div class="empty">該当する受付はありません。</div>';
   }
+  // 住所をタップでGoogleマップ。住所がない受付（お問い合わせなど）は「—」
+  function mapLink(a) { return a ? '<a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a) + '">' + esc(a) + ' <span class="pin">📍地図</span></a>' : '—'; }
   function orderCard(o) {
     var s = o['状態'], cps = liveCoupons(o.uid);
     var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
@@ -152,13 +154,14 @@
     if (o['作業日']) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o['作業日'])) + ' ' + esc(o['作業時間']) + '</b>' + (o['作業日'] === D.today ? '　<span class="badge new">本日</span>' : '') + '</dd>';
     h += '<dt>希望曜日</dt><dd>' + (o['希望曜日'] ? esc(o['希望曜日']) : '未選択') + '（' + esc(o['希望時間帯']) + '）</dd>' +
       '<dt>電話</dt><dd><a class="tel" href="tel:' + esc(o['電話']) + '">' + esc(o['電話']) + '</a></dd>' +
-      '<dt>住所</dt><dd>' + esc(o['住所']) + '</dd>' +
-      (o['作業住所'] ? '<dt>作業住所</dt><dd><b>' + esc(o['作業住所']) + '</b></dd>' : '') +
+      '<dt>住所</dt><dd>' + mapLink(o['住所']) + '</dd>' +
+      (o['作業住所'] ? '<dt>作業住所</dt><dd><b>' + mapLink(o['作業住所']) + '</b></dd>' : '') +
       '<dt>駐車場</dt><dd>' + esc(o['駐車場'] || '—') + '</dd>' +
       (o['メモ'] ? '<dt>要望</dt><dd>' + esc(o['メモ']) + '</dd>' : '') +
       '<dt>LINE名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
       (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
-      '<dt>受付</dt><dd>' + esc(o['受付日時']) + '</dd></dl>';
+      '<dt>受付</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
+      '<div class="smemo"><label>店のメモ<small>（お客様には見えません）</small></label><div class="inline"><textarea class="sm" rows="2" maxlength="500" placeholder="例：12/18に電話済み。20日午後で調整中">' + esc(o['店メモ'] || '') + '</textarea><button class="btn" data-a="memo">メモを保存</button></div></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
       h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
       if (s === '仮受付') h += '<p class="note">日時をアプリに入れない場合は、下の「受注確定」を押してください。</p>';
@@ -182,6 +185,7 @@
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var card = b.closest('.card'), id = card.dataset.o, a = b.dataset.a;
     if (a === 'date') return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: $('.t', card).value }, '日程を確定し、お客様へお知らせしました。');
+    if (a === 'memo') return act('adminMemo', { orderId: id, memo: $('.sm', card).value }, 'メモを保存しました。');
     if (a === 'called') return act('adminMark', { orderId: id, to: 'called' }, '受注確定にしました。');
     if (a === 'lost') { if (await ask('未受注にしますか？', '<p>受注にならなかった受付として残します。お客様へのLINEは送りません。</p>', '未受注にする', true)) act('adminMark', { orderId: id, to: 'lost' }, '未受注にしました。'); return; }
     if (a === 'renew') return act('adminMark', { orderId: id, to: 'new' }, '仮受付に戻しました。');
