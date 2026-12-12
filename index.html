@@ -7,7 +7,7 @@
 <title>おそうじ受付</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -30,6 +30,30 @@
 
   <!-- 申込 -->
   <section id="v-order" class="hidden">
+    <div id="orderHome">
+      <button type="button" class="entry" id="goMenu"><span class="eic">🧽</span><span><b>メニューから注文</b><small>エアコン・水まわりなどを選んで仮予約</small></span><span class="arr">›</span></button>
+      <button type="button" class="entry" id="goInq"><span class="eic">💬</span><span><b>お問い合わせ</b><small>フォーム、またはお電話でどうぞ</small></span><span class="arr">›</span></button>
+    </div>
+    <div id="inqBox" class="hidden">
+      <button type="button" class="back" data-back>‹ もどる</button>
+      <div class="card">
+        <h2>お問い合わせ</h2>
+        <p class="note">フォーム、もしくはお電話ください。</p>
+        <form id="inqForm" novalidate>
+          <label class="f" for="inqText">お問い合わせの内容<span class="req">必須</span></label><textarea id="inqText" rows="5" placeholder="例：エアコン3台だといくらになりますか"></textarea>
+          <label class="f" for="inqName">お名前<span class="req">必須</span></label><input type="text" id="inqName" autocomplete="name">
+          <label class="f" for="inqTel">電話番号<span class="opt">任意</span></label><input type="tel" id="inqTel" autocomplete="tel" inputmode="tel" placeholder="090-1234-5678">
+          <button class="btn red big" id="inqSubmit" type="submit" style="margin-top:14px">この内容で送る</button>
+        </form>
+      </div>
+      <div class="card telcard">
+        <h2>お電話でのお問い合わせ</h2>
+        <a class="btn primary big" id="inqCall"></a>
+        <p class="note" id="inqHours" style="text-align:center;margin-top:8px"></p>
+      </div>
+    </div>
+    <div id="menuBox" class="hidden">
+    <button type="button" class="back" data-back>‹ もどる</button>
     <div class="lead" id="storeNote"></div>
     <form id="form" novalidate>
       <div class="card">
@@ -59,8 +83,9 @@
         <label class="f" for="memo">気になること・ご要望</label><textarea id="memo" placeholder="汚れが気になる場所など"></textarea>
       </div>
       <button class="btn red big" id="submit" type="submit">この内容で申し込む</button>
-      <p class="note" style="margin-top:8px;text-align:center">お申込み後、担当よりお電話します。</p>
+      <p class="note" style="margin-top:8px;text-align:center">仮予約のあと、担当者から日時や内容確認のご連絡をします。</p>
     </form>
+    </div>
   </section>
 
   <!-- マイページ -->
@@ -83,9 +108,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=10"></script>
-<script src="core.js?v=10"></script>
-<script src="common.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="core.js?v=11"></script>
+<script src="common.js?v=11"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -103,7 +128,29 @@
   function fatal(msg) { $('#loading').classList.add('hidden'); var f = $('#fatal'); f.classList.remove('hidden'); f.innerHTML = '<h2>ひらけませんでした</h2><p>' + esc(msg) + '</p>'; }
   function stClass(s) { return { '仮受付': 'new', '日程確定': 'fix', '作業完了': 'done', 'キャンセル': 'cancel' }[s] || ''; }
 
+  // 「申し込む」の中：入口（home）／メニューから注文（menu）／お問い合わせ（inq）
+  function orderMode(m) {
+    $('#orderHome').classList.toggle('hidden', m !== 'home'); $('#menuBox').classList.toggle('hidden', m !== 'menu'); $('#inqBox').classList.toggle('hidden', m !== 'inq');
+    if (m === 'inq') { if (!$('#inqName').value) $('#inqName').value = D.me.name || ''; if (!$('#inqTel').value) $('#inqTel').value = D.me.tel || ''; }
+    window.scrollTo(0, 0);
+  }
+  $('#goMenu').onclick = function () { orderMode('menu'); };
+  $('#goInq').onclick = function () { orderMode('inq'); };
+  $('#v-order').addEventListener('click', function (e) { if (e.target.closest('[data-back]')) orderMode('home'); });
+  $('#inqForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var btn = $('#inqSubmit'); btn.disabled = true; btn.textContent = '送信しています…';
+    try {
+      await api('inquiry', Object.assign({ text: $('#inqText').value, name: $('#inqName').value, tel: $('#inqTel').value }, base));
+      await reload(); $('#inqText').value = '';
+      show('my');
+      await ask('お問い合わせを送信しました', '<p>追って担当者からご連絡をさせていただきます。</p>', 'とじる', false, true);
+    } catch (err) { toast(err.message, 'err'); }
+    btn.disabled = false; btn.textContent = 'この内容で送る';
+  });
+
   function show(v) {
+    if (v === 'order') orderMode('home');
     ['order', 'my', 'coupon'].forEach(function (k) { $('#v-' + k).classList.toggle('hidden', k !== v); });
     document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
     window.scrollTo(0, 0);
@@ -178,7 +225,8 @@
       }, base));
       await reload();
       $('#form').reset(); renderForm(); $('#total').textContent = '¥0';
-      show('my'); toast('お申込みを受け付けました。担当よりお電話します。');
+      show('my');
+      await ask('仮予約を送信しました', '<p>追って担当者から、日時や内容確認のご連絡をさせていただきます。</p>', 'とじる', false, true);
     } catch (err) { toast(err.message, 'err'); }
     btn.disabled = false; btn.textContent = 'この内容で申し込む';
   });
@@ -186,13 +234,14 @@
   function orderCard(o) {
     var usable = D.coupons.filter(function (c) { return c.status === '未使用' && (!c.expires || c.expires >= D.today); });
     var isDay = (o.status === '日程確定' || o.status === '作業完了') && o.date === D.today;
+    var inq = o.menus === 'お問い合わせ';
     var h = '<div class="card"><div class="ohead"><b>' + esc(o.menus) + '</b><span class="badge ' + stClass(o.status) + '">' + esc(o.status) + '</span></div><dl class="kv">';
     if (o.date) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o.date)) + ' ' + esc(o.time || '') + '</b></dd>';
-    else h += '<dt>ご希望</dt><dd>' + (!o.wishDays ? '曜日の指定なし' : o.wishDays === '特にない' ? '曜日は特にない' : esc(o.wishDays) + '曜') + '（' + esc(o.wishTime || '') + '）</dd>';
-    h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
-    if (o.memo) h += '<dt>ご要望</dt><dd>' + esc(o.memo) + '</dd>';
+    else if (!inq) h += '<dt>ご希望</dt><dd>' + (!o.wishDays ? '曜日の指定なし' : o.wishDays === '特にない' ? '曜日は特にない' : esc(o.wishDays) + '曜') + '（' + esc(o.wishTime || '') + '）</dd>';
+    if (!inq) h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
+    if (o.memo) h += '<dt>' + (inq ? '内容' : 'ご要望') + '</dt><dd>' + esc(o.memo) + '</dd>';
     h += '</dl>';
-    if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">担当よりお電話で日程をご相談します。</p>';
+    if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">' + (inq ? '担当者からのご連絡をお待ちください。' : '担当者から、日時や内容確認のご連絡をします。') + '</p>';
     if (o.coupon) {
       h += '<div class="usedbox"><div class="big">クーポン使用済み</div><div>' + esc(o.coupon) + '</div><div class="amt">' + yen(o.discount) + ' 引き</div><div class="note">この画面をスタッフにお見せください</div></div>';
     } else if (usable.length && (o.status === '日程確定' || o.status === '作業完了')) {
@@ -252,6 +301,10 @@
       if (q.has('gift')) { q.delete('gift'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
     }
     $('#storeName').textContent = D.store.name; document.title = D.store.name + '｜受付';
+    var ct = APP_CONFIG.CONTACT || {}, telNo = D.store.tel || ct.tel || '', hrs = D.store.hours || ct.hours || '';
+    $('#inqCall').textContent = telNo ? '📞 ' + telNo : ''; $('#inqCall').href = 'tel:' + telNo.replace(/[^\d+]/g, '');
+    $('#inqCall').closest('.card').classList.toggle('hidden', !telNo);
+    $('#inqHours').textContent = hrs ? '営業時間　' + hrs : '';
     $('#hello').textContent = 'こんにちは！' + (D.me.lineName ? D.me.lineName + 'さん！' : ''); $('#hello').classList.remove('hidden');
     $('#storeNote').textContent = D.store.note || '';
     $('#priceNotice').textContent = D.store.priceNotice || ''; $('#priceNotice').classList.toggle('hidden', !D.store.priceNotice);

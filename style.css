@@ -202,3 +202,14 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .minisponge { display: inline-block; margin-right: 8px; animation: scrub .5s ease-in-out infinite; }
 .busybar::after { background: linear-gradient(90deg, #bfe3ff, #5bb8f5, #bfe3ff); }
 @media (prefers-reduced-motion: reduce) { .clean .sponge, .minisponge { animation-duration: 3s; } }
+
+/* 申し込むの入口（メニューから注文／お問い合わせ） */
+.entry { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: #fff; border: 2px solid var(--navy); border-radius: 14px; padding: 18px 16px; margin-bottom: 14px; font: inherit; color: inherit; cursor: pointer; }
+.entry:active { transform: scale(.98); }
+.entry .eic { font-size: 34px; line-height: 1; }
+.entry b { display: block; font-size: 18px; color: var(--navy); }
+.entry small { display: block; color: #667; font-size: 13px; margin-top: 2px; }
+.entry span:nth-child(2) { flex: 1; }
+.entry .arr { font-size: 26px; color: var(--navy); }
+.back { background: none; border: 0; color: var(--navy); font: inherit; font-weight: 700; padding: 4px 2px 12px; cursor: pointer; }
+.telcard .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 20px; }

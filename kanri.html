@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -65,6 +65,7 @@
         <h2>店舗の表示</h2>
         <label class="f" for="sNote">申込画面の上に出す案内文</label><textarea id="sNote"></textarea>
         <label class="f" for="sTel">店舗の電話番号</label><input type="tel" id="sTel" inputmode="tel">
+        <label class="f" for="sHours">営業時間（お問い合わせ画面に出ます）</label><input type="text" id="sHours" placeholder="9:00〜18:00">
         <label class="f" for="sLine">LINE公式アカウントのURL（「LINEに戻る」ボタンの行き先）</label><input type="text" id="sLine" inputmode="url" placeholder="https://lin.ee/…">
         <label class="chk"><input type="checkbox" id="sNoticeOn">メニューの上に「通常料金です」の注意書きを出す</label>
         <label class="f" for="sNotice">注意書きの文</label><textarea id="sNotice"></textarea>
@@ -97,9 +98,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=10"></script>
-<script src="core.js?v=10"></script>
-<script src="common.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="core.js?v=11"></script>
+<script src="common.js?v=11"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -330,8 +331,8 @@
   function renderSettings() {
     var p = D.me.prefs;
     $('#warnDays').innerHTML = [[0, '出さない'], [1, '1日前から'], [3, '3日前から'], [7, '7日前から'], [14, '14日前から'], [30, '30日前から']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === D.warnDays ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
-    $('#sNote').value = D.storeInfo.note || ''; $('#sTel').value = D.storeInfo.tel || ''; $('#sNoticeOn').checked = D.storeInfo.noticeOn; $('#sNotice').value = D.storeInfo.noticeText || ''; $('#sLine').value = D.storeInfo.lineUrl || '';
-    $('#storeSave').onclick = function () { act('adminStoreSet', { store: store, warnDays: $('#warnDays').value, note: $('#sNote').value, tel: $('#sTel').value, noticeOn: $('#sNoticeOn').checked, noticeText: $('#sNotice').value, lineUrl: $('#sLine').value.trim() }, '保存しました。'); };
+    $('#sNote').value = D.storeInfo.note || ''; $('#sTel').value = D.storeInfo.tel || ''; $('#sNoticeOn').checked = D.storeInfo.noticeOn; $('#sNotice').value = D.storeInfo.noticeText || ''; $('#sLine').value = D.storeInfo.lineUrl || ''; $('#sHours').value = D.storeInfo.hours || '';
+    $('#storeSave').onclick = function () { act('adminStoreSet', { store: store, warnDays: $('#warnDays').value, note: $('#sNote').value, tel: $('#sTel').value, noticeOn: $('#sNoticeOn').checked, noticeText: $('#sNotice').value, lineUrl: $('#sLine').value.trim(), hours: $('#sHours').value.trim() }, '保存しました。'); };
     $('#passSave').onclick = async function () {
       var np = $('#newPass').value.trim();
       if (!await ask('パスコードを変えますか？', '<p>次からは新しいパスコードで開きます。</p>', '変更する')) return;

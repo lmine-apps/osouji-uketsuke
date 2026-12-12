@@ -8,7 +8,7 @@ var Core = (function () {
   var KINDS = { new: '新規受付', cancel: 'キャンセル', confirm: '日程確定', coupon: 'クーポン使用', remind: 'リマインド送信' };
 
   var TABLES = {
-    '店舗': ['id', '店舗名', '電話', '案内文', 'クーポン期限お知らせ日数', '料金注意書き表示', '料金注意書き', 'LINE URL'],
+    '店舗': ['id', '店舗名', '電話', '案内文', 'クーポン期限お知らせ日数', '料金注意書き表示', '料金注意書き', 'LINE URL', '営業時間'],
     'メニュー': ['id', '店舗', 'カテゴリ', 'メニュー名', '料金', 'キャンペーン料金', 'キャンペーン終了日', '単位', '説明', '自由入力', 'リマインド月数', '表示順', '公開'],
     'オプション': ['id', 'メニューID', 'オプション名', '料金', '説明', '表示順', '公開'],
     '顧客': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '初回日時', '最終アクセス'],
@@ -106,7 +106,7 @@ var Core = (function () {
       var gift = req.gift ? claimGift(db, store, uid, req.gift, env) : null;
       return {
         today: today, gift: gift, parking: PARKING,
-        store: { id: store.id, name: store['店舗名'], tel: store['電話'], note: store['案内文'], warnDays: warnDaysOf(store), priceNotice: noticeOf(store), lineUrl: store['LINE URL'] || '' },
+        store: { id: store.id, name: store['店舗名'], tel: store['電話'], note: store['案内文'], warnDays: warnDaysOf(store), priceNotice: noticeOf(store), lineUrl: store['LINE URL'] || '', hours: store['営業時間'] || '' },
         menus: (function () {
           var ops = optionsOf(db);
           return menusOf(db, store.id).map(function (m) {
@@ -160,6 +160,22 @@ var Core = (function () {
       return { id: o.id };
     }
 
+    if (a === 'inquiry') {
+      // お問い合わせ：メニューを選ばない受付として残す（管理アプリの受付一覧に出る）
+      var qText = str(req.text, 1000), qName = str(req.name, 40), qTel = str(req.tel, 20);
+      if (!qText) err('お問い合わせの内容を入れてください。');
+      if (!qName) err('お名前を入れてください。');
+      var oq = { id: env.id('R'), '店舗': store.id, uid: uid, 'LINE名': cust['LINE名'], '氏名': qName, '電話': qTel, '住所': cust['住所'] || '', '作業住所': '', '駐車場': '',
+        'メニュー': 'お問い合わせ', 'メニューID': '', '見積合計': '0', '希望曜日': '', '希望時間帯': '', 'メモ': qText,
+        '状態': ST.NEW, '作業日': '', '作業時間': '', '完了日時': '', '使用クーポン': '', '割引額': '', '受付日時': now };
+      db.add('受付', oq);
+      var cp = { '氏名': qName }; if (qTel) cp['電話'] = qTel;
+      db.set('顧客', cid, cp);
+      env.customer(store.id, uid, 'inquiry');
+      env.admins(store.id, 'new', '【' + store['店舗名'] + '】お問い合わせ', qName + '様　' + qText.slice(0, 60));
+      return { id: oq.id };
+    }
+
     if (a === 'cancel') {
       var oc = one(db, '受付', str(req.orderId, 40));
       if (!oc || oc['店舗'] !== store.id || oc.uid !== uid) err('受付が見つかりません。');
@@ -206,7 +222,7 @@ var Core = (function () {
         orders: inStore('受付').reverse(), customers: inStore('顧客').reverse(),
         coupons: inStore('クーポン').reverse(), reminders: inStore('リマインド').reverse(),
         parking: PARKING, warnDays: warnDaysOf(one(db, '店舗', sid)),
-        storeInfo: (function () { var s = one(db, '店舗', sid); return { tel: s['電話'], note: s['案内文'], noticeOn: s['料金注意書き表示'] !== '×', noticeText: s['料金注意書き'] || NOTICE, lineUrl: s['LINE URL'] || '' }; })(),
+        storeInfo: (function () { var s = one(db, '店舗', sid); return { tel: s['電話'], note: s['案内文'], noticeOn: s['料金注意書き表示'] !== '×', noticeText: s['料金注意書き'] || NOTICE, lineUrl: s['LINE URL'] || '', hours: s['営業時間'] || '' }; })(),
         menus: (function () {
           var ops = db.all('オプション').slice().sort(function (a, b) { return num(a['表示順']) - num(b['表示順']); });
           return db.all('メニュー').filter(function (m) { return !m['店舗'] || m['店舗'] === sid; })
@@ -314,6 +330,7 @@ var Core = (function () {
       if (req.note != null) sp['案内文'] = str(req.note, 300);
       if (req.noticeOn != null) sp['料金注意書き表示'] = req.noticeOn ? '○' : '×';
       if (req.noticeText != null) sp['料金注意書き'] = str(req.noticeText, 200);
+      if (req.hours != null) sp['営業時間'] = str(req.hours, 40);
       if (req.lineUrl != null) {
         var lu0 = str(req.lineUrl, 200);
         if (lu0 && !/^https:\/\/[\w.\-]+\//.test(lu0 + '/')) err('LINEのURLは https:// から始まる形で入れてください。');
@@ -408,8 +425,8 @@ var Core = (function () {
 
   // 最初のデータ（店舗とメニューは仮。スプシで書きかえる）
   function seed(db, passcode) {
-    db.add('店舗', { id: 'ogaki', '店舗名': 'おそうじ本舗 大垣墨俣店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '', 'LINE URL': '' });
-    db.add('店舗', { id: 'inazawa', '店舗名': 'おそうじ本舗 稲沢店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '', 'LINE URL': '' });
+    db.add('店舗', { id: 'ogaki', '店舗名': 'おそうじ本舗 大垣墨俣店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '', 'LINE URL': '', '営業時間': '' });
+    db.add('店舗', { id: 'inazawa', '店舗名': 'おそうじ本舗 稲沢店', '電話': '', '案内文': 'お申込み後、担当よりお電話で日程をご相談します。', 'クーポン期限お知らせ日数': '7', '料金注意書き表示': '○', '料金注意書き': '', 'LINE URL': '', '営業時間': '' });
     // 料金は公式サイトの表示価格（税込）を写したもの。店舗の実際の価格に合わせて管理アプリから直す
     // [カテゴリ, メニュー名, 料金, 単位（入れると台数を選べる）, リマインド月数, 自由入力, [[オプション名, 料金], …]]
     var n = 0;
@@ -448,7 +465,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v3';
+var VERSION = 'osouji-uketsuke v4';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
