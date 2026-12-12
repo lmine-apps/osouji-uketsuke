@@ -136,7 +136,8 @@ var Core = (function () {
               opts: ops.filter(function (o) { return o['メニューID'] === m.id; }).map(function (o) { return { id: o.id, name: o['オプション名'], price: num(o['料金']), desc: o['説明'] || '' }; }) };
           });
         })(),
-        me: { lineName: cust['LINE名'], name: cust['氏名'], tel: cust['電話'], addr: cust['住所'] },
+        me: { lineName: cust['LINE名'], name: cust['氏名'], tel: cust['電話'], addr: cust['住所'],
+          parking: (function () { var last = mine('受付').filter(function (o) { return o['メニューID']; }).pop(); return last ? last['駐車場'] || '' : ''; })() }, // 前回の申込で選んだ駐車場
         orders: mine('受付').map(custOrder).reverse(),
         coupons: mine('クーポン').map(custCoupon).reverse(),
         nexts: mine('リマインド').filter(function (r) { return r['状態'] === '待機'; }).map(function (r) { return { menu: r['メニュー名'], date: r['予定日'] }; })
@@ -511,7 +512,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v8';
+var VERSION = 'osouji-uketsuke v9';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
