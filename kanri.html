@@ -8,13 +8,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="おそうじ管理">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=28">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=28">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=28">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=29">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=29">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=29">
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -62,6 +62,14 @@
     </section>
     <section id="t-settings" class="hidden">
       <div class="lead">この画面とメニュータブで、オーナー様ご自身で内容を変えられます。保存すると、お客様の画面にすぐ反映されます（いま見ている店舗の設定です）。</div>
+      <div class="card">
+        <h2>使い方マニュアル（動画）</h2>
+        <p class="note">それぞれ1分ほどの動画です。画面に出てくるお名前などは見本です。音楽が流れます。</p>
+        <div class="manuals">
+          <div><div class="cat">① 毎日やること</div><video controls playsinline preload="none" poster="manual/daily.jpg?v=29" src="manual/daily.mp4?v=29"></video></div>
+          <div><div class="cat">② 便利な機能</div><video controls playsinline preload="none" poster="manual/plus.jpg?v=29" src="manual/plus.mp4?v=29"></video></div>
+        </div>
+      </div>
       <div class="card">
         <h2>友だち追加URL</h2>
         <p class="note">チラシやDM、紹介などで配る入口のURLです。「コピー」を押すと、そのまま貼り付けられます（いま見ている店舗の分です）。</p>
@@ -113,9 +121,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=28"></script>
-<script src="core.js?v=28"></script>
-<script src="common.js?v=28"></script>
+<script src="config.js?v=29"></script>
+<script src="core.js?v=29"></script>
+<script src="common.js?v=29"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
