@@ -213,3 +213,10 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .entry .arr { font-size: 26px; color: var(--navy); }
 .back { background: none; border: 0; color: var(--navy); font: inherit; font-weight: 700; padding: 4px 2px 12px; cursor: pointer; }
 .telcard .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 20px; }
+
+/* 管理：お知らせ・店舗ごとの通知設定 */
+.newsitem { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-left: 5px solid transparent; }
+.newsitem.unread { border-left-color: var(--red); }
+.newsitem .nstore { font-weight: 700; color: var(--navy); margin: 6px 0 2px; }
+.prefh { font-size: 15px; color: var(--navy); margin: 14px 0 6px; }
+.prefh:first-child { margin-top: 0; }

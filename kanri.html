@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -33,6 +33,9 @@
     <div class="seg" id="stores"></div>
   </header>
   <main class="wrap wide">
+    <section id="t-news" class="hidden">
+      <div id="news"></div>
+    </section>
     <section id="t-orders">
       <div class="chips" id="filters"></div>
       <div id="orders"></div>
@@ -78,11 +81,11 @@
       </div>
       <div class="card">
         <h2>受け取る通知</h2>
-        <table class="pref"><thead><tr><th>できごと</th><th>LINE</th><th>プッシュ</th></tr></thead><tbody id="prefs"></tbody></table>
-        <p class="note" style="margin-top:8px">自分の分だけの設定です。ほかの人には影響しません。</p>
+        <div id="prefs"></div>
+        <p class="note" style="margin-top:8px">店舗ごとに、受け取るできごとを選べます。自分の分だけの設定で、ほかの人には影響しません。</p>
       </div>
       <div class="card"><h2>LINEで受け取る</h2><div id="lineState"></div>
-        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗の通知先として登録されます。</p></div>
+        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗のLINEが通知先として登録されます。どちらか1店舗だけ登録していれば、もう一方の店舗のお知らせもそのLINEに届きます。</p></div>
       <div class="card"><h2>プッシュ通知で受け取る</h2><div id="pushState"></div>
         <p class="note" style="margin-top:8px">iPhoneは、共有ボタン →「ホーム画面に追加」で置いたアプリから開いたときだけ登録できます。</p></div>
       <div class="card" id="mockTools"></div>
@@ -90,17 +93,18 @@
     </section>
   </main>
   <nav class="nav">
+    <button data-t="news"><span class="ic">🔔</span>お知らせ</button>
     <button data-t="orders" class="on"><span class="ic">📋</span>受付</button>
     <button data-t="customers"><span class="ic">👤</span>お客様</button>
     <button data-t="coupons"><span class="ic">🎟</span>クーポン</button>
     <button data-t="menus"><span class="ic">🧾</span>メニュー</button>
-    <button data-t="settings"><span class="ic">🔔</span>設定</button>
+    <button data-t="settings"><span class="ic">⚙️</span>設定</button>
   </nav>
 </div>
 
-<script src="config.js?v=11"></script>
-<script src="core.js?v=11"></script>
-<script src="common.js?v=11"></script>
+<script src="config.js?v=12"></script>
+<script src="core.js?v=12"></script>
+<script src="common.js?v=12"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -118,7 +122,7 @@
     D = await call('adminData', { store: store });
     store = D.store; try { localStorage.setItem('osouji_admin_store', store); } catch (e) {}
     $('#stores').innerHTML = D.stores.map(function (s) { return '<button data-s="' + esc(s.id) + '" class="' + (s.id === store ? 'on' : '') + '">' + esc(s.name.replace('おそうじ本舗', '').trim()) + '</button>'; }).join('');
-    renderOrders(); renderCustomers(); renderCoupons(); renderMenus(); renderSettings();
+    renderNews(); renderOrders(); renderCustomers(); renderCoupons(); renderMenus(); renderSettings();
   }
   async function act(action, data, okMsg) {
     try { await call(action, data); await load(); if (okMsg) toast(okMsg); return true; }
@@ -338,8 +342,11 @@
       if (!await ask('パスコードを変えますか？', '<p>次からは新しいパスコードで開きます。</p>', '変更する')) return;
       try { await call('adminPasscode', { newKey: np }); key = np; try { localStorage.setItem(KEY, key); } catch (e) {} $('#newPass').value = ''; toast('パスコードを変更しました。'); } catch (err) { toast(err.message, 'err'); }
     };
-    $('#prefs').innerHTML = Object.keys(D.kinds).map(function (k) {
-      return '<tr><td>' + esc(D.kinds[k]) + '</td><td><input type="checkbox" data-ch="line" data-k="' + k + '"' + (p.line[k] ? ' checked' : '') + '></td><td><input type="checkbox" data-ch="push" data-k="' + k + '"' + (p.push[k] ? ' checked' : '') + '></td></tr>';
+    $('#prefs').innerHTML = D.stores.map(function (s) {
+      var ps = p.stores[s.id];
+      return '<h3 class="prefh">' + esc(s.name) + '</h3><table class="pref"><thead><tr><th>できごと</th><th>LINE</th><th>プッシュ</th></tr></thead><tbody>' + Object.keys(D.kinds).map(function (k) {
+        return '<tr><td>' + esc(D.kinds[k]) + '</td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="line" data-k="' + k + '"' + (ps.line[k] ? ' checked' : '') + '></td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="push" data-k="' + k + '"' + (ps.push[k] ? ' checked' : '') + '></td></tr>';
+      }).join('') + '</tbody></table>';
     }).join('');
     $('#lineState').innerHTML = D.me.line.map(function (l) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(l.name) + '</span><span class="badge ' + (l.linked ? 'done' : 'cancel') + '">' + (l.linked ? '登録済み' : '未登録') + '</span></div>'; }).join('');
     var ps = $('#pushState');
@@ -354,8 +361,8 @@
     }
   }
   $('#prefs').addEventListener('change', function () {
-    var p = { line: {}, push: {} };
-    document.querySelectorAll('#prefs input').forEach(function (i) { p[i.dataset.ch][i.dataset.k] = i.checked; });
+    var p = { stores: {} };
+    document.querySelectorAll('#prefs input').forEach(function (i) { var o = p.stores[i.dataset.s] || (p.stores[i.dataset.s] = { line: {}, push: {} }); o[i.dataset.ch][i.dataset.k] = i.checked; });
     D.me.prefs = p;
     call('adminPrefs', { prefs: p }).then(function () { toast('保存しました。'); }, function (err) { toast(err.message, 'err'); });
   });
@@ -374,13 +381,28 @@
     } catch (err) { toast(err.message, 'err'); }
   }
 
-  /* ---------- 画面の切り替え ---------- */
-  document.querySelector('#app .nav').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    ['orders', 'customers', 'coupons', 'menus', 'settings'].forEach(function (t) { $('#t-' + t).classList.toggle('hidden', t !== b.dataset.t); });
-    document.querySelectorAll('#app .nav button').forEach(function (x) { x.classList.toggle('on', x === b); });
-    window.scrollTo(0, 0);
+  /* ---------- お知らせ（直近50件。見られる店舗をまとめて出す） ---------- */
+  var KBADGE = { new: 'new', inquiry: 'fix', cancel: 'cancel', coupon: 'done' };
+  function renderNews() {
+    var seen = ''; try { seen = localStorage.getItem('osouji_news_seen') || ''; } catch (e) {}
+    $('#news').innerHTML = D.news.length ? D.news.map(function (n) {
+      return '<button type="button" class="card newsitem' + (n.at > seen ? ' unread' : '') + '" data-s="' + esc(n.store) + '"><div class="ohead"><span class="badge ' + (KBADGE[n.kind] || '') + '">' + esc(D.kinds[n.kind] || n.kind) + '</span><span class="note">' + esc(n.at) + '</span></div><div class="nstore">' + esc(n.storeName.replace('おそうじ本舗', '').trim()) + '</div><div>' + esc(n.body) + '</div></button>';
+    }).join('') : '<div class="card"><div class="empty">まだお知らせはありません。</div></div>';
+  }
+  $('#news').addEventListener('click', async function (e) {
+    var b = e.target.closest('.newsitem'); if (!b) return;
+    if (b.dataset.s !== store) { store = b.dataset.s; try { await load(); } catch (err) { return toast(err.message, 'err'); } }
+    showTab('orders');
   });
+
+  /* ---------- 画面の切り替え ---------- */
+  function showTab(t) {
+    ['news', 'orders', 'customers', 'coupons', 'menus', 'settings'].forEach(function (x) { $('#t-' + x).classList.toggle('hidden', x !== t); });
+    document.querySelectorAll('#app .nav button').forEach(function (x) { x.classList.toggle('on', x.dataset.t === t); });
+    if (t === 'news' && D && D.news[0]) { try { localStorage.setItem('osouji_news_seen', D.news[0].at); } catch (e) {} }
+    window.scrollTo(0, 0);
+  }
+  document.querySelector('#app .nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) showTab(b.dataset.t); });
   $('#stores').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && b.dataset.s !== store) { store = b.dataset.s; openCust = ''; load().catch(function (err) { toast(err.message, 'err'); }); } });
   $('#refresh').onclick = function () { load().then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); }); };
   $('#logout').onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
@@ -390,6 +412,7 @@
     await load();
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
     try { localStorage.setItem(KEY, key); } catch (e) {}
+    if (q.get('tab') === 'news') showTab('news'); // LINEの通知の「詳細はこちら」から来たとき
     // LINEの「管理アプリを開く」から来たときは、その店舗の通知先として覚える
     var u = q.get('uid'), s = q.get('store');
     if (u && s && !/^\[\[/.test(u)) call('adminLinkLine', { store: s, uid: u }).then(load, function () {});

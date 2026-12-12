@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v4';
+var VERSION = 'osouji-uketsuke v5';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -57,7 +57,7 @@ function makeEnv_() {
     customer: function (store, uid, kind) { notices.push({ to: 'customer', store: store, uid: uid, kind: kind }); },
     admins: function (store, kind, title, body) {
       Core.adminTargets(db, store, kind).forEach(function (t) {
-        if (t.lineUid) notices.push({ to: 'adminLine', store: store, uid: t.lineUid, kind: kind });
+        if (t.lineUid) notices.push({ to: 'adminLine', store: t.lineStore, uid: t.lineUid, kind: kind });
         t.pushTokens.forEach(function (tk) { notices.push({ to: 'push', adminId: t.id, token: tk, title: title, body: body }); });
       });
     },
@@ -127,7 +127,7 @@ function ss_() {
 }
 // お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
 // 店舗・メニュー・オプション・管理者は共通で1枚。
-var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド'];
+var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ'];
 function sheetDb_() {
   var ss = ss_(), cache = {}, stores = null;
   function read(sh) {

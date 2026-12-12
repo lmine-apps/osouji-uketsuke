@@ -50,7 +50,7 @@ async function api_(action, data) {
 
 /* ---------- 試作モード：スプシの代わりにこのブラウザの保存領域を使う ---------- */
 var Mock = (function () {
-  var KEY = 'osouji_mock_db_v6', PASS = '0000';
+  var KEY = 'osouji_mock_db_v7', PASS = '0000';
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
   function makeDb(data) {
     return {
@@ -70,7 +70,7 @@ var Mock = (function () {
       today: function () { return ymd(new Date()); },
       id: function (p) { return p + ymd(new Date()).slice(2).replace(/-/g, '') + '-' + Math.random().toString(16).slice(2, 8); },
       customer: function (store, uid, kind) { toast('（試作）お客様のLINEへ：' + (CUST[kind] || kind), 'mock'); },
-      admins: function (store, kind, title, body) { toast('（試作）管理者へ通知：' + title + ' ' + body, 'mock'); }
+      admins: function (store, kind, title, body) { var to = Core.adminTargets(db, store, kind).filter(function (t) { return t.lineUid || t.pushTokens.length; }).length; toast('（試作）管理者へ通知（LINE/プッシュの宛先 ' + to + '人）：' + title + ' ' + body, 'mock'); }
     };
   }
   function open() { var data = load(); if (!data) { data = {}; Core.seed(makeDb(data), PASS); } return data; }

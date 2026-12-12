@@ -10,7 +10,10 @@ self.APP_CONFIG = {
   },
 
   // お問い合わせ先。管理アプリの設定（電話・営業時間）に入れた内容があれば、そちらが優先
-  CONTACT: { tel: '090-9815-1657', hours: '9:00〜18:00' },
+  CONTACT: {
+    ogaki: { tel: '090-9815-1657', hours: '9:00〜18:00' },
+    inazawa: { tel: '0120-47-2003', hours: '' }
+  },
 
   // プッシュ通知（Firebase）。使うときに Firebase コンソールの値を入れる。空なら管理アプリに「未設定」と出るだけ
   FIREBASE: null, // { apiKey:'', authDomain:'', projectId:'', messagingSenderId:'', appId:'' }
