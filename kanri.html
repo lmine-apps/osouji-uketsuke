@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -90,8 +90,13 @@
         <div id="prefs"></div>
         <p class="note" style="margin-top:8px">店舗ごとに、受け取るできごとを選べます。自分の分だけの設定で、ほかの人には影響しません。</p>
       </div>
-      <div class="card"><h2>LINEで受け取る</h2><div id="lineState"></div>
-        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗のLINEが通知先として登録されます。uidを直接入れて保存することもできます（空にして保存すると外れます）。どちらか1店舗だけ登録していれば、もう一方の店舗のお知らせもそのLINEに届きます。</p></div>
+      <div class="card"><h2>LINEで通知を受け取る人</h2>
+        <p class="note">新しい受付が入ったとき、ここに入れた人のLINEへお知らせします（いま見ている店舗の分です）。何人でも追加できます。</p>
+        <div id="notifyList"></div>
+        <div class="cat">受け取る人を追加</div>
+        <div id="notifyNew"><label>名前<input type="text" class="n-name" maxlength="40" placeholder="例 オーナー 山田"></label><label>uid<input type="text" class="n-uid" maxlength="80" placeholder="プロラインのuid" autocomplete="off"></label><label>メモ（なくてもOK）<input type="text" class="n-memo" maxlength="200" placeholder="例 平日だけ対応"></label><div class="row"><button class="btn primary" data-a="notifyAdd">追加する</button></div></div>
+        <div id="lineState"></div>
+      </div>
       <div class="card"><h2>プッシュ通知で受け取る</h2><div id="pushState"></div>
         <p class="note" style="margin-top:8px">iPhoneは、共有ボタン →「ホーム画面に追加」で置いたアプリから開いたときだけ登録できます。</p></div>
       <div class="card" id="mockTools"></div>
@@ -109,9 +114,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=23"></script>
-<script src="core.js?v=23"></script>
-<script src="common.js?v=23"></script>
+<script src="config.js?v=24"></script>
+<script src="core.js?v=24"></script>
+<script src="common.js?v=24"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -367,10 +372,11 @@
         return '<tr><td>' + esc(D.kinds[k]) + '</td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="line" data-k="' + k + '"' + (ps.line[k] ? ' checked' : '') + '></td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="push" data-k="' + k + '"' + (ps.push[k] ? ' checked' : '') + '></td></tr>';
       }).join('') + '</tbody></table>';
     }).join('');
-    $('#lineState').innerHTML = D.me.line.map(function (l) {
-      return '<div class="lineitem" data-s="' + esc(l.id) + '"><div class="ohead"><span>' + esc(l.name) + '</span><span class="badge ' + (l.linked ? 'done' : 'cancel') + '">' + (l.linked ? '登録済み' : '未登録') + '</span></div>' +
-        '<div class="inline"><input type="text" class="lu" placeholder="通知を受け取る人のuid" value="' + esc(l.uid || '') + '" autocomplete="off"><button class="btn" data-a="lineSave">保存</button></div></div>';
-    }).join('');
+    $('#notifyList').innerHTML = (D.notifyTo || []).length ? D.notifyTo.map(function (n) {
+      return '<div class="linkitem" data-n="' + esc(n.id) + '"><b>' + esc(n.name) + '</b><div class="linkurl">uid：' + esc(n.uid) + '</div>' + (n.memo ? '<div class="note">' + esc(n.memo) + '</div>' : '') + '<div class="row"><button class="btn ghost" data-a="notifyDel">削除</button></div></div>';
+    }).join('') : '<div class="empty">まだ登録がありません。</div>';
+    var mine = D.me.line.filter(function (l) { return l.id === store && l.uid; })[0];
+    $('#lineState').innerHTML = mine ? '<div class="linkitem" data-s="' + esc(mine.id) + '"><b>（自動登録）あなたのLINE</b><div class="linkurl">uid：' + esc(mine.uid) + '</div><div class="note">LINEから管理アプリを開いたときに登録されたものです。</div><div class="row"><button class="btn ghost" data-a="lineOff">外す</button></div></div>' : '';
     var ps = $('#pushState');
     if (!APP_CONFIG.FIREBASE) ps.innerHTML = '<p>プッシュ通知はまだ準備中です（Firebaseの設定待ち）。</p>';
     else ps.innerHTML = '<p>登録している端末：' + D.me.pushCount + '台</p><div class="row"><button class="btn primary" id="pushOn">この端末で受け取る</button></div>';
@@ -412,9 +418,17 @@
     }
   });
   $('#lineState').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-a="lineSave"]'); if (!b) return;
-    var it = b.closest('.lineitem'), u = $('.lu', it).value.trim();
-    act('adminSetLineUid', { store: it.dataset.s, uid: u }, u ? '通知先を保存しました。' : '通知先を外しました。');
+    var b = e.target.closest('button[data-a="lineOff"]'); if (b) act('adminSetLineUid', { store: store, uid: '' }, '通知先を外しました。');
+  });
+  $('#notifyNew').addEventListener('click', async function (e) {
+    if (!e.target.closest('button[data-a="notifyAdd"]')) return;
+    var f = $('#notifyNew');
+    if (await act('adminNotifySave', { store: store, item: { name: $('.n-name', f).value, uid: $('.n-uid', f).value.trim(), memo: $('.n-memo', f).value } }, '通知を受け取る人を追加しました。')) { $('.n-name', f).value = ''; $('.n-uid', f).value = ''; $('.n-memo', f).value = ''; }
+  });
+  $('#notifyList').addEventListener('click', async function (e) {
+    var b = e.target.closest('button[data-a="notifyDel"]'); if (!b) return;
+    var it = b.closest('.linkitem');
+    if (await ask('通知先から外しますか？', '<p><b>' + esc($('b', it).textContent) + '</b> さんには、お知らせが届かなくなります。</p>', '削除する', true)) act('adminNotifySave', { store: store, item: { id: it.dataset.n, del: true } }, '削除しました。');
   });
   $('#prefs').addEventListener('change', function () {
     var p = { stores: {} };

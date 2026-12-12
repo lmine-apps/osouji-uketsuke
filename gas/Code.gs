@@ -16,7 +16,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v13';
+var VERSION = 'osouji-uketsuke v14';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -169,7 +169,7 @@ function ss_() {
 }
 // お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
 // 店舗・メニュー・オプション・管理者は共通で1枚。
-var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL'];
+var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL', '通知先'];
 function sheetDb_(scope) {
   var ss = ss_(), cache = {}, stores = null, byName = null;
   function sheet(name) { // シートの一覧は1回だけ取る

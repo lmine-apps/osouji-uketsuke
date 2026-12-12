@@ -24,7 +24,8 @@ var Core = (function () {
     'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時', '種類'], // 種類: 空＝メニューごとのリマインド / followup＝作業1か月後の「その後いかがですか」
     '管理者': ['id', '名前', 'パスコード', '店舗', 'LINEuid', 'プッシュ端末', '通知設定'],
     'お知らせ': ['id', '店舗', '種類', 'タイトル', '内容', '日時'],
-    '友だち追加URL': ['id', '店舗', '名前', 'URL', 'メモ', '表示順', '表示']
+    '友だち追加URL': ['id', '店舗', '名前', 'URL', 'メモ', '表示順', '表示'],
+    '通知先': ['id', '店舗', '名前', 'uid', 'メモ'] // 管理者むけLINE通知を受け取る人（何人でも）。名前はだれのuidか分かるようにするためのもの
   };
   // 友だち追加URLの最初の中身（シートを作るときに1回だけ入る。あとは管理アプリかスプシで直す）
   var LINKS0 = {
@@ -273,6 +274,7 @@ var Core = (function () {
           var c = Object.assign({}, g); delete c._row;
           c.count = db.all('クーポン').filter(function (x) { return x['企画ID'] === g.id; }).length; return c;
         }),
+        notifyTo: inStore('通知先').map(function (n) { return { id: n.id, name: n['名前'], uid: n['uid'], memo: n['メモ'] || '' }; }),
         links: inStore('友だち追加URL').filter(function (l) { return l['表示'] !== '×'; })
           .sort(function (x, y) { return num(x['表示順']) - num(y['表示順']); })
           .map(function (l) { return { id: l.id, name: l['名前'], url: l['URL'], memo: l['メモ'] || '' }; }),
@@ -414,6 +416,19 @@ var Core = (function () {
       lrow['表示順'] = String(db.all('友だち追加URL').filter(function (x) { return x['店舗'] === s13; }).reduce(function (m, x) { return Math.max(m, num(x['表示順'])); }, 0) + 10);
       db.add('友だち追加URL', lrow); return { id: lrow.id };
     }
+    if (a === 'adminNotifySave') { // 通知を受け取る人の追加・編集（del で行ごと消す）
+      var s14 = str(req.store, 40), ni = req.item || {}; if (!can(s14)) err('この店舗は見られません。');
+      var n0 = ni.id ? one(db, '通知先', str(ni.id, 60)) : null;
+      if (ni.id && (!n0 || n0['店舗'] !== s14)) err('通知先が見つかりません。');
+      if (n0 && ni.del) { db.del('通知先', n0.id); return {}; }
+      var nrow = { '名前': str(ni.name, 40), 'uid': str(ni.uid, 80).trim(), 'メモ': str(ni.memo, 200) };
+      if (!nrow['名前']) err('名前を入れてください（だれのuidか分かるように）。');
+      if (!/^[\w\-]{6,80}$/.test(nrow['uid'])) err('uidをご確認ください（英数字のみ・[[uid]] のままは不可）。');
+      if (db.all('通知先').some(function (x) { return x['店舗'] === s14 && x['uid'] === nrow['uid'] && (!n0 || x.id !== n0.id); })) err('このuidは、もう登録されています。');
+      if (n0) { db.set('通知先', n0.id, nrow); return { id: n0.id }; }
+      nrow.id = env.id('T'); nrow['店舗'] = s14;
+      db.add('通知先', nrow); return { id: nrow.id };
+    }
     if (a === 'adminPasscode') { // 自分のパスコードを変える
       var np = str(req.newKey, 40);
       if (!/^[0-9A-Za-z]{4,40}$/.test(np)) err('パスコードは半角の英数字4文字以上にしてください。');
@@ -509,6 +524,13 @@ var Core = (function () {
       var via = lu[storeId] ? storeId : Object.keys(lu).filter(function (k) { return lu[k]; })[0] || '';
       out.push({ id: ad.id, name: ad['名前'], lineStore: p.line[kind] ? via : '', lineUid: p.line[kind] && via ? lu[via] : '', pushTokens: p.push[kind] ? json(ad['プッシュ端末'], []) : [] });
     });
+    // 「通知先」に入れた人たち（その店舗のLINEから送る）。同じuidには1回だけ
+    db.all('通知先').forEach(function (n) {
+      if (n['店舗'] !== storeId || !/^[\w\-]{6,80}$/.test(String(n['uid'] || '').trim())) return;
+      var u = String(n['uid']).trim();
+      if (out.some(function (t) { return t.lineStore === storeId && t.lineUid === u; })) return;
+      out.push({ id: n.id, name: n['名前'], lineStore: storeId, lineUid: u, pushTokens: [] });
+    });
     return out;
   }
 
@@ -556,7 +578,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v13';
+var VERSION = 'osouji-uketsuke v14';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -709,7 +731,7 @@ function ss_() {
 }
 // お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
 // 店舗・メニュー・オプション・管理者は共通で1枚。
-var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL'];
+var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL', '通知先'];
 function sheetDb_(scope) {
   var ss = ss_(), cache = {}, stores = null, byName = null;
   function sheet(name) { // シートの一覧は1回だけ取る
