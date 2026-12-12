@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -98,7 +98,8 @@
       <div class="row"><button class="btn ghost" id="logout">ログアウト</button></div>
     </section>
   </main>
-  <nav class="nav">
+  <nav class="nav grid6" id="nav">
+    <button type="button" class="navfold" id="navFold"></button>
     <button data-t="news"><span class="ic">🔔</span>お知らせ</button>
     <button data-t="orders" class="on"><span class="ic">📋</span>受付</button>
     <button data-t="customers"><span class="ic">👤</span>お客様</button>
@@ -108,9 +109,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=16"></script>
-<script src="core.js?v=16"></script>
-<script src="common.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="core.js?v=17"></script>
+<script src="common.js?v=17"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -435,9 +436,22 @@
     ['news', 'orders', 'customers', 'coupons', 'menus', 'settings'].forEach(function (x) { $('#t-' + x).classList.toggle('hidden', x !== t); });
     document.querySelectorAll('#app .nav button').forEach(function (x) { x.classList.toggle('on', x.dataset.t === t); });
     if (t === 'news' && D && D.news[0]) { try { localStorage.setItem('osouji_news_seen', D.news[0].at); } catch (e) {} }
-    window.scrollTo(0, 0);
+    navLabel(); window.scrollTo(0, 0);
   }
-  document.querySelector('#app .nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) showTab(b.dataset.t); });
+  // スマホでは下メニューを3列×2段にして、たためるようにする（たたんだ状態は端末に覚える）
+  function navLabel() {
+    var closed = $('#nav').classList.contains('closed'), on = document.querySelector('#nav button.on');
+    $('#navFold').textContent = closed ? '▲ メニューをひらく（いま：' + (on ? on.textContent.replace(on.querySelector('.ic').textContent, '') : '') + '）' : '▼ メニューをたたむ';
+    $('#navFold').setAttribute('aria-expanded', closed ? 'false' : 'true');
+    document.body.classList.toggle('navclosed', closed);
+  }
+  try { if (localStorage.getItem('osouji_nav_closed') === '1') $('#nav').classList.add('closed'); } catch (e) {}
+  document.body.classList.add('hasnav6'); navLabel();
+  $('#nav').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'navFold') { var c = $('#nav').classList.toggle('closed'); try { localStorage.setItem('osouji_nav_closed', c ? '1' : ''); } catch (er) {} return navLabel(); }
+    showTab(b.dataset.t);
+  });
   $('#stores').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && b.dataset.s !== store) { store = b.dataset.s; openCust = ''; load().catch(function (err) { toast(err.message, 'err'); }); } });
   $('#refresh').onclick = function () { load().then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); }); };
   $('#logout').onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };

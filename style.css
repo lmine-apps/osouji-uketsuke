@@ -225,3 +225,17 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .linkitem{padding:10px 0;border-bottom:1px solid var(--line)}
 .linkitem:last-child{border-bottom:0}
 .linkurl{font-size:13px;color:var(--sub,#667);word-break:break-all;margin:4px 0;user-select:all}
+
+/* 管理アプリの下メニュー：スマホでは3列×2段。上の帯でたためる */
+.navfold { display: none; }
+@media (max-width: 600px) {
+  .nav.grid6 { display: grid; grid-template-columns: repeat(3, 1fr); box-shadow: 0 -4px 14px rgba(0, 0, 0, .08); }
+  .nav.grid6 .navfold { display: block; grid-column: 1 / -1; min-height: 34px; padding: 6px; font-size: 13px; color: var(--sub); border-bottom: 1px solid var(--line); box-shadow: none; }
+  .nav.grid6 button[data-t] { min-height: 68px; font-size: 14px; padding: 10px 4px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .nav.grid6 button[data-t] .ic { font-size: 26px; }
+  .nav.grid6 button.on { box-shadow: none; background: #e6f0fb; }
+  .nav.grid6.closed button[data-t] { display: none; }
+  .nav.grid6.closed .navfold { min-height: 46px; font-size: 14px; font-weight: 700; color: var(--blue); border-bottom: 0; }
+  body.hasnav6 .wrap { padding-bottom: 200px; }
+  body.hasnav6.navclosed .wrap { padding-bottom: 80px; }
+}
