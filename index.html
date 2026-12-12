@@ -7,7 +7,7 @@
 <title>おそうじ受付</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -84,6 +84,7 @@
       </div>
       <button class="btn red big" id="submit" type="submit">この内容で申し込む</button>
       <p class="note" style="margin-top:8px;text-align:center">仮予約のあと、担当者から日時や内容確認のご連絡をします。</p>
+      <p class="note" style="margin-top:6px;text-align:center"><a id="privacyLink" href="privacy.html" target="_blank" rel="noopener">個人情報の取り扱いについて</a></p>
     </form>
     </div>
   </section>
@@ -108,9 +109,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=20"></script>
-<script src="core.js?v=20"></script>
-<script src="common.js?v=20"></script>
+<script src="config.js?v=21"></script>
+<script src="core.js?v=21"></script>
+<script src="common.js?v=21"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -120,6 +121,7 @@
   if (/^(\[\[.*\]\]|%%.*%%)$/.test(uid)) uid = ''; // 変数が置き換わらずに届いた＝LINEの外から開いている
   try { if (uid) localStorage.setItem(uidKey, uid); else uid = localStorage.getItem(uidKey) || ''; } catch (e) {}
   if (mock) { $('#mockbar').classList.remove('hidden'); if (!store) store = 'ogaki'; if (!uid && !q.has('uid')) uid = 'demo-uid-0001'; } // 試作でも、uid が置き換わらずに届いたときは未連携の画面を出す
+  $('#privacyLink').href = 'privacy.html?store=' + encodeURIComponent(store);
   var base = { store: store, uid: uid };
   // クーポンの受け取りURL（?gift=…）。uid がまだ分からないときは覚えておき、次にLINEのメニューから開いたときに受け取る
   var giftKey = 'osouji_gift_' + store, gift = q.get('gift') || '';

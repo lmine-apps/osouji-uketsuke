@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>個人情報保護方針およびプライバシーポリシー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=21">
+</head>
+<body>
+<header class="top">
+  <div class="brand" id="storeName">おそうじ本舗</div>
+  <div class="tag">個人情報保護方針およびプライバシーポリシー</div>
+</header>
+
+<main class="wrap">
+  <!-- 店舗が決まっていないとき（?store= なし）は、店舗を選んでもらう -->
+  <div class="card hidden" id="pick">
+    <h2>店舗をお選びください</h2>
+    <div class="row"><a class="btn primary big" href="?store=ogaki">大垣墨俣店</a></div>
+    <div class="row"><a class="btn primary big" href="?store=inazawa">稲沢店</a></div>
+  </div>
+
+  <article class="card policy hidden" id="policy">
+    <h1>個人情報保護方針およびプライバシーポリシー</h1>
+    <p><span class="sn"></span>（以下「当店」）は、お客様の個人情報を適切に取り扱い、その保護に万全を期すことをお約束します。当店の個人情報保護方針およびプライバシーポリシーは以下の通りです。</p>
+
+    <h2>1. 個人情報の収集</h2>
+    <p>当店は、適法かつ公正な手段により、業務遂行上必要な範囲でお客様の個人情報を収集します。具体的には、以下の情報を収集します。</p>
+    <ul>
+      <li>名前</li>
+      <li>住所（作業するご住所を含みます）</li>
+      <li>電話番号</li>
+      <li>LINEの表示名、およびLINE公式アカウント上でお客様を識別するための情報</li>
+      <li>ご予約・お問い合わせの内容</li>
+    </ul>
+
+    <h2>2. 個人情報の利用目的</h2>
+    <p>収集した個人情報は、以下の目的で利用します。</p>
+    <ul>
+      <li>サービスの提供および関連するご連絡</li>
+      <li>ご予約やお問い合わせへの対応</li>
+      <li>当店からのお知らせやご案内の送付</li>
+    </ul>
+
+    <h2>3. 個人情報の管理</h2>
+    <p>当店は、お客様の個人情報を正確かつ最新の状態に保ち、不正アクセス、紛失、破壊、改ざん、漏洩などを防止するために必要かつ適切な安全管理措置を講じます。</p>
+
+    <h2>4. 個人情報の第三者提供</h2>
+    <p>当店は、法令に定める場合を除き、お客様の個人情報をあらかじめご本人の同意を得ることなく第三者に提供しません。</p>
+
+    <h2>5. 個人情報の開示・訂正・削除</h2>
+    <p>お客様は、当店が保有する自己の個人情報について、開示、訂正、削除を求める権利を有しています。これらの権利を行使する場合は、以下の問い合わせ先までご連絡ください。</p>
+
+    <h2>6. 法令、規範の遵守と見直し</h2>
+    <p>当店は、個人情報の取り扱いに関して適用される法令、規範を遵守するとともに、個人情報保護方針およびプライバシーポリシーを適宜見直し、改善してまいります。</p>
+
+    <h2>7. ポリシーの変更</h2>
+    <p>当店は、法令の改正やサービス内容の変更に伴い、個人情報保護方針およびプライバシーポリシーを変更することがあります。変更があった場合は、LINE公式アカウント内でお知らせします。</p>
+
+    <h2>お問い合わせ先</h2>
+    <p>個人情報保護方針およびプライバシーポリシーに関するお問い合わせは、以下の連絡先までお願いします。</p>
+    <dl class="kv">
+      <dt>店舗</dt><dd class="sn"></dd>
+      <dt>電話</dt><dd><a class="tel" id="tel"></a></dd>
+      <dt>受付時間</dt><dd id="hours"></dd>
+    </dl>
+  </article>
+</main>
+
+<script src="config.js?v=21"></script>
+<script>
+(function () {
+  var STORES = { ogaki: 'おそうじ本舗 大垣墨俣店', inazawa: 'おそうじ本舗 稲沢店' };
+  var store = new URLSearchParams(location.search).get('store') || '';
+  if (!STORES[store]) { document.getElementById('pick').classList.remove('hidden'); return; }
+  var c = (APP_CONFIG.CONTACT || {})[store] || {};
+  document.title = STORES[store] + '｜プライバシーポリシー';
+  document.getElementById('storeName').textContent = STORES[store];
+  Array.prototype.forEach.call(document.querySelectorAll('.sn'), function (e) { e.textContent = STORES[store]; });
+  var tel = document.getElementById('tel'); tel.textContent = c.tel || ''; tel.href = 'tel:' + (c.tel || '');
+  document.getElementById('hours').textContent = c.hours || '';
+  document.getElementById('policy').classList.remove('hidden');
+})();
+</script>
+</body>
+</html>

@@ -240,3 +240,10 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
   body.hasnav6 .wrap { padding-bottom: 200px; }
   body.hasnav6.navclosed .wrap { padding-bottom: 80px; }
 }
+
+/* プライバシーポリシー */
+.policy h1 { font-size: 18px; margin: 0 0 12px; color: var(--blue); line-height: 1.5; }
+.policy h2 { font-size: 15px; margin: 20px 0 6px; }
+.policy p { margin: 0 0 8px; line-height: 1.8; }
+.policy ul { margin: 0 0 8px; padding-left: 1.3em; line-height: 1.8; }
+.policy .kv { margin-top: 8px; }
