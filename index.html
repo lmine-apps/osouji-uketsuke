@@ -7,7 +7,7 @@
 <title>おそうじ受付</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -108,9 +108,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=18"></script>
-<script src="core.js?v=18"></script>
-<script src="common.js?v=18"></script>
+<script src="config.js?v=19"></script>
+<script src="core.js?v=19"></script>
+<script src="common.js?v=19"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -126,7 +126,7 @@
   try { if (gift) localStorage.setItem(giftKey, gift); else gift = localStorage.getItem(giftKey) || ''; } catch (e) {}
 
   function fatal(msg) { $('#loading').classList.add('hidden'); var f = $('#fatal'); f.classList.remove('hidden'); f.innerHTML = '<h2>ひらけませんでした</h2><p>' + esc(msg) + '</p>'; }
-  function stClass(s) { return { '仮受付': 'new', '日程確定': 'fix', '作業完了': 'done', 'キャンセル': 'cancel' }[s] || ''; }
+  function stClass(s) { return { '仮受付': 'new', '受付確定': 'fix', '日程確定': 'fix', '作業完了': 'done', '終了': 'cancel', 'キャンセル': 'cancel' }[s] || ''; }
 
   // 「申し込む」の中：入口（home）／メニューから注文（menu）／お問い合わせ（inq）
   function orderMode(m) {
@@ -242,6 +242,7 @@
     if (o.memo) h += '<dt>' + (inq ? '内容' : 'ご要望') + '</dt><dd>' + esc(o.memo) + '</dd>';
     h += '</dl>';
     if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">' + (inq ? '担当者からのご連絡をお待ちください。' : '担当者から、日時や内容確認のご連絡をします。') + '</p>';
+    if (o.status === '受付確定') h += '<p class="note" style="margin-top:8px">担当者とご相談した内容で承っています。ご不明な点はお電話ください。</p>';
     if (o.coupon) {
       h += '<div class="usedbox"><div class="big">クーポン使用済み</div><div>' + esc(o.coupon) + '</div><div class="amt">' + yen(o.discount) + ' 引き</div><div class="note">この画面をスタッフにお見せください</div></div>';
     } else if (usable.length && (o.status === '日程確定' || o.status === '作業完了')) {
@@ -250,12 +251,12 @@
       });
       else if (o.status === '日程確定') h += '<div class="row"><button class="btn big" disabled>クーポンは作業当日に使えます</button></div>';
     }
-    if (o.status === '仮受付' || o.status === '日程確定') h += '<div class="row tight"><button class="btn ghost sm" data-cancel="' + esc(o.id) + '">この受付をキャンセルする</button></div>';
+    if (o.status === '仮受付' || o.status === '受付確定' || o.status === '日程確定') h += '<div class="row tight"><button class="btn ghost sm" data-cancel="' + esc(o.id) + '">この受付をキャンセルする</button></div>';
     return h + '</div>';
   }
 
   function renderMy() {
-    var act = D.orders.filter(function (o) { return o.status === '仮受付' || o.status === '日程確定' || (o.status === '作業完了' && o.date === D.today); });
+    var act = D.orders.filter(function (o) { return o.status === '仮受付' || o.status === '受付確定' || o.status === '日程確定' || (o.status === '作業完了' && o.date === D.today); });
     var old = D.orders.filter(function (o) { return act.indexOf(o) < 0; });
     $('#myActive').innerHTML = act.length ? act.map(orderCard).join('') : '<div class="card"><div class="empty">いま受付中のお申込みはありません。</div><button class="btn primary big" id="goOrder">申し込む</button></div>';
     $('#myNext').innerHTML = D.nexts.length ? '<div class="card"><h2>次回のおすすめ時期</h2>' + D.nexts.map(function (n) { return '<dl class="kv"><dt>' + esc(jdate(n.date).replace(/\(.\)/, '')) + 'ごろ</dt><dd>' + esc(n.menu) + '</dd></dl>'; }).join('') + '<p class="note" style="margin-top:8px">時期が近づいたらLINEでお知らせします。</p></div>' : '';
@@ -362,7 +363,7 @@
     var open = function () {
       renderForm();
       $('#loading').classList.add('hidden'); $('#nav').classList.remove('hidden');
-      var hasActive = D.orders.some(function (o) { return o.status === '仮受付' || o.status === '日程確定'; });
+      var hasActive = D.orders.some(function (o) { return o.status === '仮受付' || o.status === '受付確定' || o.status === '日程確定'; });
       show(q.get('tab') || (hasActive ? 'my' : 'order'));
     };
     $('#form').addEventListener('input', function () { dirty = true; });

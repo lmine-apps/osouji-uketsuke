@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -109,9 +109,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=18"></script>
-<script src="core.js?v=18"></script>
-<script src="common.js?v=18"></script>
+<script src="config.js?v=19"></script>
+<script src="core.js?v=19"></script>
+<script src="common.js?v=19"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -121,7 +121,7 @@
   if (mock) $('#mockbar').classList.remove('hidden');
 
   function call(action, data) { return api(action, Object.assign({ key: key }, data || {})); }
-  function stClass(s) { return { '仮受付': 'new', '日程確定': 'fix', '作業完了': 'done', 'キャンセル': 'cancel' }[s] || ''; }
+  function stClass(s) { return { '仮受付': 'new', '受注確定': 'called', '日程確定': 'fix', '作業完了': 'done', '未受注': 'cancel', 'キャンセル': 'cancel' }[s] || ''; }
   function liveCoupons(uid) { return D.coupons.filter(function (c) { return c.uid === uid && c['状態'] === '未使用' && (!c['有効期限'] || c['有効期限'] >= D.today); }); }
 
   /* ---------- 読み込み ---------- */
@@ -137,10 +137,10 @@
   }
 
   /* ---------- 受付 ---------- */
-  var FILTERS = [['open', '対応中'], ['today', '本日の作業'], ['done', '完了'], ['cancel', 'キャンセル'], ['all', 'すべて']];
+  var FILTERS = [['open', '対応中'], ['called', '受注確定'], ['today', '本日の作業'], ['done', '完了'], ['cancel', '未受注・キャンセル'], ['all', 'すべて']];
   function renderOrders() {
-    var f = { open: function (o) { return o['状態'] === '仮受付' || o['状態'] === '日程確定'; }, today: function (o) { return o['作業日'] === D.today && o['状態'] !== 'キャンセル'; },
-      done: function (o) { return o['状態'] === '作業完了'; }, cancel: function (o) { return o['状態'] === 'キャンセル'; }, all: function () { return true; } };
+    var f = { open: function (o) { return o['状態'] === '仮受付' || o['状態'] === '日程確定'; }, called: function (o) { return o['状態'] === '受注確定'; }, today: function (o) { return o['作業日'] === D.today && o['状態'] !== 'キャンセル' && o['状態'] !== '未受注'; },
+      done: function (o) { return o['状態'] === '作業完了'; }, cancel: function (o) { return o['状態'] === 'キャンセル' || o['状態'] === '未受注'; }, all: function () { return true; } };
     $('#filters').innerHTML = FILTERS.map(function (x) { return '<button data-f="' + x[0] + '" class="' + (filter === x[0] ? 'on' : '') + '">' + x[1] + '（' + D.orders.filter(f[x[0]]).length + '）</button>'; }).join('');
     var list = D.orders.filter(f[filter]);
     $('#orders').innerHTML = list.length ? list.map(orderCard).join('') : '<div class="empty">該当する受付はありません。</div>';
@@ -159,17 +159,22 @@
       '<dt>LINE名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
       (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
       '<dt>受付</dt><dd>' + esc(o['受付日時']) + '</dd></dl>';
-    if (s === '仮受付' || s === '日程確定') {
-      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '仮受付' ? '日程を確定' : '日程を変更') + '</button></div>';
+    if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
+      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
+      if (s === '仮受付') h += '<p class="note">日時をアプリに入れない場合は、下の「受注確定」を押してください。</p>';
     }
     h += '<div class="row">';
-    if (s === '日程確定') h += '<button class="btn red" data-a="finish">作業終了</button>';
+    if (s === '仮受付') h += '<button class="btn primary" data-a="called">受注確定</button>';
+    if (s === '日程確定' || s === '受注確定') h += '<button class="btn red" data-a="finish">作業終了</button>';
+    if (s === '仮受付' || s === '受注確定') h += '<button class="btn ghost" data-a="lost">未受注</button>';
+    if (s === '受注確定') h += '<button class="btn ghost" data-a="renew">受注確定を取り消す</button>';
+    if (s === '未受注') h += '<button class="btn ghost" data-a="renew">未受注を取り消す</button>';
     if (s === '作業完了') h += '<button class="btn ghost" data-a="unfinish">終了を取り消す</button>';
     if (!o['使用クーポン'] && (s === '日程確定' || s === '作業完了')) cps.forEach(function (c) {
       h += '<button class="btn orange" data-a="coupon" data-c="' + esc(c.id) + '" data-n="' + esc(c['クーポン名']) + '" data-y="' + esc(c['割引額']) + '">クーポン使用（' + esc(c['クーポン名']) + '）</button>';
     });
     if (o['使用クーポン']) h += '<button class="btn ghost" data-a="uncoupon">クーポン使用を取り消す</button>';
-    if (s === '仮受付' || s === '日程確定') h += '<button class="btn ghost" data-a="cancel">キャンセル</button>';
+    if (s === '仮受付' || s === '受注確定' || s === '日程確定') h += '<button class="btn ghost" data-a="cancel">キャンセル</button>';
     return h + '</div></div>';
   }
   $('#filters').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { filter = b.dataset.f; renderOrders(); } });
@@ -177,6 +182,9 @@
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var card = b.closest('.card'), id = card.dataset.o, a = b.dataset.a;
     if (a === 'date') return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: $('.t', card).value }, '日程を確定し、お客様へお知らせしました。');
+    if (a === 'called') return act('adminMark', { orderId: id, to: 'called' }, '受注確定にしました。');
+    if (a === 'lost') { if (await ask('未受注にしますか？', '<p>受注にならなかった受付として残します。お客様へのLINEは送りません。</p>', '未受注にする', true)) act('adminMark', { orderId: id, to: 'lost' }, '未受注にしました。'); return; }
+    if (a === 'renew') return act('adminMark', { orderId: id, to: 'new' }, '仮受付に戻しました。');
     if (a === 'finish') { if (await ask('作業終了にしますか？', '<p>次回リマインドのカウントが今日から始まります。</p>', '作業終了', true)) act('adminFinish', { orderId: id }, '作業終了にしました。'); return; }
     if (a === 'unfinish') { if (await ask('終了を取り消しますか？', '<p>リマインドの予定も取り消します。</p>', '取り消す', true)) act('adminUnfinish', { orderId: id }, '取り消しました。'); return; }
     if (a === 'coupon') { if (await ask('クーポンを使用済みにしますか？', '<p><b>' + esc(b.dataset.n) + '</b>（' + yen(b.dataset.y) + ' 引き）</p>', '使用済みにする', true)) act('adminUseCoupon', { orderId: id, couponId: b.dataset.c }, 'クーポンを使用済みにしました。'); return; }

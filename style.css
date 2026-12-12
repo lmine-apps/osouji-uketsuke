@@ -52,6 +52,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue2); bor
 .badge { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 2px 10px; background: #e9eef3; color: #445; }
 .badge.new { background: #fff1e3; color: #b65300; }
 .badge.fix { background: #e3f0ff; color: var(--blue); }
+.badge.called { background: #ece8fb; color: #5b3fb0; }
 .badge.done { background: #e4f5ea; color: var(--ok); }
 .badge.cancel { background: #eee; color: #777; }
 .kv { display: grid; grid-template-columns: 5.5em 1fr; gap: 4px 10px; font-size: 14px; margin-top: 8px; }

@@ -3,7 +3,9 @@
  * GAS へは gas/core.gs として同じ内容を貼ります（中身を変えたら両方そろえる）。
  * データの読み書きは env.db、通知は env.customer / env.admins に任せています。 */
 var Core = (function () {
-  var ST = { NEW: '仮受付', FIX: '日程確定', DONE: '作業完了', CANCEL: 'キャンセル' };
+  // 受注確定＝日時を入れずに「受注した」印だけ付ける（日程は別のノートなどで管理する店むけ）。未受注＝話したが受注にならなかった
+  var ST = { NEW: '仮受付', CALLED: '受注確定', FIX: '日程確定', DONE: '作業完了', LOST: '未受注', CANCEL: 'キャンセル' };
+  var CUST_ST = { '受注確定': '受付確定', '未受注': '終了' }; // お客様の画面での見せ方
   var PARKING = ['敷地内にあり', '近隣コインパーキング', 'なし'];
   var KINDS = { new: '新規受付', inquiry: 'お問い合わせ', cancel: 'キャンセル', coupon: 'クーポン使用' }; // 管理者へ知らせるできごと
 
@@ -100,7 +102,7 @@ var Core = (function () {
   /* ---------- お客様 ---------- */
   function custOrder(o) {
     return { id: o.id, menus: o['メニュー'], total: num(o['見積合計']), wishDays: o['希望曜日'],
-      wishTime: o['希望時間帯'], memo: o['メモ'], status: o['状態'], date: o['作業日'], time: o['作業時間'],
+      wishTime: o['希望時間帯'], memo: o['メモ'], status: CUST_ST[o['状態']] || o['状態'], date: o['作業日'], time: o['作業時間'],
       coupon: o['使用クーポン'], discount: num(o['割引額']), at: o['受付日時'] };
   }
   function custCoupon(c) { return { id: c.id, name: c['クーポン名'], amount: num(c['割引額']), expires: c['有効期限'], status: c['状態'], usedAt: c['使用日時'] }; }
@@ -202,7 +204,7 @@ var Core = (function () {
     if (a === 'cancel') {
       var oc = one(db, '受付', str(req.orderId, 40));
       if (!oc || oc['店舗'] !== store.id || oc.uid !== uid) err('受付が見つかりません。');
-      if (oc['状態'] !== ST.NEW && oc['状態'] !== ST.FIX) err('この受付はキャンセルできません。お電話でご連絡ください。');
+      if (oc['状態'] !== ST.NEW && oc['状態'] !== ST.FIX && oc['状態'] !== ST.CALLED) err('この受付はキャンセルできません。お電話でご連絡ください。');
       db.set('受付', oc.id, { '状態': ST.CANCEL });
       env.customer(store.id, uid, 'canceled');
       note(db, env, store.id, 'cancel', '【' + store['店舗名'] + '】キャンセル', oc['氏名'] + '様　' + oc['メニュー']);
@@ -269,14 +271,14 @@ var Core = (function () {
     if (a === 'adminSetDate') {
       var o1 = getOrder(), d = str(req.date, 10);
       if (!isYmd(d)) err('作業日を選んでください。');
-      if (o1['状態'] === ST.DONE || o1['状態'] === ST.CANCEL) err('この受付は日程を変えられません。');
+      if (o1['状態'] === ST.DONE || o1['状態'] === ST.CANCEL || o1['状態'] === ST.LOST) err('この受付は日程を変えられません。');
       db.set('受付', o1.id, { '状態': ST.FIX, '作業日': d, '作業時間': str(req.time, 20) });
       env.customer(o1['店舗'], o1.uid, 'confirmed');
       return {};
     }
     if (a === 'adminFinish') { // 作業終了 → リマインドのカウント開始
       var o2 = getOrder();
-      if (o2['状態'] !== ST.FIX && o2['状態'] !== ST.NEW) err('この受付は終了にできません。');
+      if (o2['状態'] !== ST.FIX && o2['状態'] !== ST.NEW && o2['状態'] !== ST.CALLED) err('この受付は終了にできません。');
       db.set('受付', o2.id, { '状態': ST.DONE, '作業日': o2['作業日'] || today, '完了日時': now });
       var ms = db.all('メニュー'), ids2 = o2['メニューID'].split(',');
       ms.filter(function (m) { return ids2.indexOf(m.id) >= 0 && num(m['リマインド月数']) > 0; }).forEach(function (m) {
@@ -289,6 +291,13 @@ var Core = (function () {
       env.customer(o2['店舗'], o2.uid, 'done');
       return {};
     }
+    if (a === 'adminMark') { // 日時を入れずに印だけ付ける。お客様へのLINEは送らない
+      var o6 = getOrder(), to = str(req.to, 10), cur = o6['状態'];
+      var ok = (to === 'called' && cur === ST.NEW) || (to === 'lost' && (cur === ST.NEW || cur === ST.CALLED)) || (to === 'new' && (cur === ST.CALLED || cur === ST.LOST));
+      if (!ok) err('この受付は変えられません。画面を更新してからやり直してください。');
+      db.set('受付', o6.id, { '状態': to === 'called' ? ST.CALLED : to === 'lost' ? ST.LOST : ST.NEW });
+      return {};
+    }
     if (a === 'adminUnfinish') {
       var o3 = getOrder();
       if (o3['状態'] !== ST.DONE) err('作業完了の受付だけ取り消せます。');
@@ -299,7 +308,7 @@ var Core = (function () {
     }
     if (a === 'adminCancel') {
       var o4 = getOrder();
-      if (o4['状態'] === ST.DONE) err('作業完了の受付はキャンセルできません。');
+      if (o4['状態'] === ST.DONE || o4['状態'] === ST.LOST) err('この受付はキャンセルできません。');
       db.set('受付', o4.id, { '状態': ST.CANCEL });
       env.customer(o4['店舗'], o4.uid, 'canceled');
       return {};
@@ -512,7 +521,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v9';
+var VERSION = 'osouji-uketsuke v10';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
