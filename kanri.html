@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -91,7 +91,7 @@
         <p class="note" style="margin-top:8px">店舗ごとに、受け取るできごとを選べます。自分の分だけの設定で、ほかの人には影響しません。</p>
       </div>
       <div class="card"><h2>LINEで受け取る</h2><div id="lineState"></div>
-        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗のLINEが通知先として登録されます。どちらか1店舗だけ登録していれば、もう一方の店舗のお知らせもそのLINEに届きます。</p></div>
+        <p class="note" style="margin-top:8px">各店舗のLINEに届く「管理アプリを開く」ボタンから一度ひらくと、その店舗のLINEが通知先として登録されます。uidを直接入れて保存することもできます（空にして保存すると外れます）。どちらか1店舗だけ登録していれば、もう一方の店舗のお知らせもそのLINEに届きます。</p></div>
       <div class="card"><h2>プッシュ通知で受け取る</h2><div id="pushState"></div>
         <p class="note" style="margin-top:8px">iPhoneは、共有ボタン →「ホーム画面に追加」で置いたアプリから開いたときだけ登録できます。</p></div>
       <div class="card" id="mockTools"></div>
@@ -109,9 +109,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=22"></script>
-<script src="core.js?v=22"></script>
-<script src="common.js?v=22"></script>
+<script src="config.js?v=23"></script>
+<script src="core.js?v=23"></script>
+<script src="common.js?v=23"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -160,7 +160,7 @@
       (o['メモ'] ? '<dt>要望</dt><dd>' + esc(o['メモ']) + '</dd>' : '') +
       '<dt>LINE名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
       (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
-      '<dt>受付</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
+      '<dt>注文日時</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
       '<div class="smemo"><label>店のメモ<small>（お客様には見えません）</small></label><div class="inline"><textarea class="sm" rows="2" maxlength="500" placeholder="例：12/18に電話済み。20日午後で調整中">' + esc(o['店メモ'] || '') + '</textarea><button class="btn" data-a="memo">メモを保存</button></div></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
       h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
@@ -367,7 +367,10 @@
         return '<tr><td>' + esc(D.kinds[k]) + '</td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="line" data-k="' + k + '"' + (ps.line[k] ? ' checked' : '') + '></td><td><input type="checkbox" data-s="' + esc(s.id) + '" data-ch="push" data-k="' + k + '"' + (ps.push[k] ? ' checked' : '') + '></td></tr>';
       }).join('') + '</tbody></table>';
     }).join('');
-    $('#lineState').innerHTML = D.me.line.map(function (l) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(l.name) + '</span><span class="badge ' + (l.linked ? 'done' : 'cancel') + '">' + (l.linked ? '登録済み' : '未登録') + '</span></div>'; }).join('');
+    $('#lineState').innerHTML = D.me.line.map(function (l) {
+      return '<div class="lineitem" data-s="' + esc(l.id) + '"><div class="ohead"><span>' + esc(l.name) + '</span><span class="badge ' + (l.linked ? 'done' : 'cancel') + '">' + (l.linked ? '登録済み' : '未登録') + '</span></div>' +
+        '<div class="inline"><input type="text" class="lu" placeholder="通知を受け取る人のuid" value="' + esc(l.uid || '') + '" autocomplete="off"><button class="btn" data-a="lineSave">保存</button></div></div>';
+    }).join('');
     var ps = $('#pushState');
     if (!APP_CONFIG.FIREBASE) ps.innerHTML = '<p>プッシュ通知はまだ準備中です（Firebaseの設定待ち）。</p>';
     else ps.innerHTML = '<p>登録している端末：' + D.me.pushCount + '台</p><div class="row"><button class="btn primary" id="pushOn">この端末で受け取る</button></div>';
@@ -407,6 +410,11 @@
     if (b.dataset.a === 'linkSave') {
       if (await act('adminLinkSave', { store: store, link: { id: f.dataset.l, name: $('.l-name', f).value, url: $('.l-url', f).value.trim(), memo: $('.l-memo', f).value } }, '保存しました。')) { openLink = ''; renderLinks(); }
     }
+  });
+  $('#lineState').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-a="lineSave"]'); if (!b) return;
+    var it = b.closest('.lineitem'), u = $('.lu', it).value.trim();
+    act('adminSetLineUid', { store: it.dataset.s, uid: u }, u ? '通知先を保存しました。' : '通知先を外しました。');
   });
   $('#prefs').addEventListener('change', function () {
     var p = { stores: {} };

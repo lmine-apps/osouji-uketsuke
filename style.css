@@ -260,3 +260,6 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .again small { display: block; margin-top: 6px; font-size: 12px; line-height: 1.6; }
 .smemo .inline { align-items: stretch; }
 .smemo .btn { flex: 0 0 auto; width: auto; padding: 0 14px; font-size: 13px; }
+.lineitem { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.lineitem .inline { margin-top: 6px; }
+.lineitem .btn { flex: 0 0 auto; width: auto; padding: 0 14px; }

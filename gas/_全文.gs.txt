@@ -41,6 +41,14 @@ var Core = (function () {
   function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max || 200); }
   function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
   function json(s, d) { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } }
+  // 管理者の「LINEuid」列：スプシで直せるように「ogaki:xxxx,inazawa:yyyy」の形で持つ（以前の {"ogaki":"xxxx"} も読める）
+  function lineMap(ad) {
+    var raw = String(ad['LINEuid'] || '').trim(), out = {};
+    if (raw.charAt(0) === '{') { var j = json(raw, {}); Object.keys(j).forEach(function (k) { if (j[k]) out[k] = String(j[k]); }); return out; }
+    raw.split(/[,\n、]/).forEach(function (p) { var m = /^\s*([\w\-]+)\s*[:：]\s*([\w\-]{6,80})\s*$/.exec(p); if (m) out[m[1]] = m[2]; });
+    return out;
+  }
+  function lineText(m) { return Object.keys(m).filter(function (k) { return m[k]; }).map(function (k) { return k + ':' + m[k]; }).join(','); }
 
   // 月を足す（1/31 の 1か月後は 2/28 にそろえる）
   function addMonths(ymd, n) {
@@ -247,7 +255,7 @@ var Core = (function () {
       var sid = str(req.store, 40) || (stores[0] && stores[0].id);
       if (!can(sid)) err('この店舗は見られません。');
       var inStore = function (t) { return db.all(t).filter(function (r) { return r['店舗'] === sid; }); };
-      var lineUid = json(ad['LINEuid'], {});
+      var lineUid = lineMap(ad);
       return {
         today: today, store: sid, kinds: KINDS,
         stores: stores.map(function (s) { return { id: s.id, name: s['店舗名'] }; }),
@@ -272,7 +280,7 @@ var Core = (function () {
           .sort(function (x, y) { return x['日時'] < y['日時'] ? 1 : x['日時'] > y['日時'] ? -1 : 0; }).slice(0, 50)
           .map(function (n) { return { id: n.id, store: n['店舗'], storeName: storeName(n['店舗']), kind: n['種類'], title: n['タイトル'], body: n['内容'], at: n['日時'] }; }),
         me: { name: ad['名前'], prefs: prefsOf(ad, stores.map(function (x) { return x.id; })), pushCount: json(ad['プッシュ端末'], []).length,
-          line: stores.map(function (s) { return { id: s.id, name: s['店舗名'], linked: !!lineUid[s.id] }; }) }
+          line: stores.map(function (s) { return { id: s.id, name: s['店舗名'], linked: !!lineUid[s.id], uid: lineUid[s.id] || '' }; }) }
       };
     }
     if (a === 'adminSetDate') {
@@ -454,7 +462,15 @@ var Core = (function () {
     if (a === 'adminLinkLine') { // その店舗のLINEから管理アプリを開いたときに、通知の宛先として覚える
       var s8 = str(req.store, 40), u8 = str(req.uid, 80);
       if (!can(s8) || !/^[\w\-]{6,80}$/.test(u8)) return {};
-      var lu = json(ad['LINEuid'], {}); if (lu[s8] !== u8) { lu[s8] = u8; db.set('管理者', ad.id, { 'LINEuid': JSON.stringify(lu) }); }
+      var lu = lineMap(ad); if (lu[s8] !== u8) { lu[s8] = u8; db.set('管理者', ad.id, { 'LINEuid': lineText(lu) }); }
+      return {};
+    }
+    if (a === 'adminSetLineUid') { // 通知を受け取るLINEのuidを、手で入れる／外す（自分の分だけ）
+      var s9 = str(req.store, 40), u9 = str(req.uid, 80).trim();
+      if (!can(s9)) err('この店舗は変えられません。');
+      if (u9 && !/^[\w\-]{6,80}$/.test(u9)) err('uidをご確認ください（英数字のみ・[[uid]] のままは不可）。');
+      var lu9 = lineMap(ad); if (u9) lu9[s9] = u9; else delete lu9[s9];
+      db.set('管理者', ad.id, { 'LINEuid': lineText(lu9) });
       return {};
     }
     if (a === 'adminPushToken') {
@@ -489,7 +505,7 @@ var Core = (function () {
     var out = [];
     db.all('管理者').forEach(function (ad) {
       var sids = adminStoreIds(db, ad); if (sids.indexOf(storeId) < 0) return;
-      var p = prefsOf(ad, sids).stores[storeId], lu = json(ad['LINEuid'], {});
+      var p = prefsOf(ad, sids).stores[storeId], lu = lineMap(ad);
       var via = lu[storeId] ? storeId : Object.keys(lu).filter(function (k) { return lu[k]; })[0] || '';
       out.push({ id: ad.id, name: ad['名前'], lineStore: p.line[kind] ? via : '', lineUid: p.line[kind] && via ? lu[via] : '', pushTokens: p.push[kind] ? json(ad['プッシュ端末'], []) : [] });
     });
@@ -540,7 +556,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v12';
+var VERSION = 'osouji-uketsuke v13';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
