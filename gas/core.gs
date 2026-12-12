@@ -19,8 +19,18 @@ var Core = (function () {
     'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時'],
     'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時'],
     '管理者': ['id', '名前', 'パスコード', '店舗', 'LINEuid', 'プッシュ端末', '通知設定'],
-    'お知らせ': ['id', '店舗', '種類', 'タイトル', '内容', '日時']
+    'お知らせ': ['id', '店舗', '種類', 'タイトル', '内容', '日時'],
+    '友だち追加URL': ['id', '店舗', '名前', 'URL', 'メモ', '表示順', '表示']
   };
+  // 友だち追加URLの最初の中身（シートを作るときに1回だけ入る。あとは管理アプリかスプシで直す）
+  var LINKS0 = {
+    ogaki: [['DM入口', 'https://cvs51pl6.autosns.app/addfriend/s/s4Z0HtO7Nd/@139fjqhn'],
+      ['通常入口（キャンペーンなし）', 'https://cvs51pl6.autosns.app/line'],
+      ['友だち紹介用入口', 'https://cvs51pl6.autosns.app/addfriend/s/MuKiSDLI85/@139fjqhn']]
+  };
+  function linkSeed(sid) {
+    return (LINKS0[sid] || []).map(function (x, i) { return { id: 'L-' + sid + '-' + (i + 1), '店舗': sid, '名前': x[0], 'URL': x[1], 'メモ': '', '表示順': String((i + 1) * 10), '表示': '○' }; });
+  }
 
   function err(m) { var e = new Error(m); e.user = true; throw e; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -246,6 +256,9 @@ var Core = (function () {
           var c = Object.assign({}, g); delete c._row;
           c.count = db.all('クーポン').filter(function (x) { return x['企画ID'] === g.id; }).length; return c;
         }),
+        links: inStore('友だち追加URL').filter(function (l) { return l['表示'] !== '×'; })
+          .sort(function (x, y) { return num(x['表示順']) - num(y['表示順']); })
+          .map(function (l) { return { id: l.id, name: l['名前'], url: l['URL'], memo: l['メモ'] || '' }; }),
         news: db.all('お知らせ').filter(function (n) { return can(n['店舗']); }).reverse()
           .sort(function (x, y) { return x['日時'] < y['日時'] ? 1 : x['日時'] > y['日時'] ? -1 : 0; }).slice(0, 50)
           .map(function (n) { return { id: n.id, store: n['店舗'], storeName: storeName(n['店舗']), kind: n['種類'], title: n['タイトル'], body: n['内容'], at: n['日時'] }; }),
@@ -352,6 +365,19 @@ var Core = (function () {
         sp['LINE URL'] = lu0;
       }
       db.set('店舗', s10, sp); return {};
+    }
+    if (a === 'adminLinkSave') { // 友だち追加URLの追加・編集（hide で一覧から外す。行はスプシに残る）
+      var s13 = str(req.store, 40), li = req.link || {}; if (!can(s13)) err('この店舗は見られません。');
+      var l0 = li.id ? one(db, '友だち追加URL', str(li.id, 60)) : null;
+      if (li.id && (!l0 || l0['店舗'] !== s13)) err('URLが見つかりません。');
+      if (l0 && li.hide) { db.set('友だち追加URL', l0.id, { '表示': '×' }); return {}; }
+      var lrow = { '名前': str(li.name, 40), 'URL': str(li.url, 300), 'メモ': str(li.memo, 200) };
+      if (!lrow['名前']) err('名前を入れてください。');
+      if (!/^https:\/\/[\w.\-]+(\/\S*)?$/.test(lrow['URL'])) err('URLは https:// から始まる形で入れてください。');
+      if (l0) { db.set('友だち追加URL', l0.id, lrow); return { id: l0.id }; }
+      lrow.id = env.id('L'); lrow['店舗'] = s13; lrow['表示'] = '○';
+      lrow['表示順'] = String(db.all('友だち追加URL').filter(function (x) { return x['店舗'] === s13; }).reduce(function (m, x) { return Math.max(m, num(x['表示順'])); }, 0) + 10);
+      db.add('友だち追加URL', lrow); return { id: lrow.id };
     }
     if (a === 'adminPasscode') { // 自分のパスコードを変える
       var np = str(req.newKey, 40);
@@ -462,8 +488,9 @@ var Core = (function () {
         'リマインド月数': String(m[4]), '表示順': String((i + 1) * 10), '公開': '○' });
       m[6].forEach(function (o) { n++; db.add('オプション', { id: 'p' + n, 'メニューID': 'm' + (i + 1), 'オプション名': o[0], '料金': String(o[1]), '説明': o[2] || '', '表示順': String(n * 10), '公開': '○' }); });
     });
+    ['ogaki', 'inazawa'].forEach(function (sid) { linkSeed(sid).forEach(function (r) { db.add('友だち追加URL', r); }); });
     db.add('管理者', { id: 'a1', '名前': 'オーナー', 'パスコード': passcode, '店舗': '', 'LINEuid': '', 'プッシュ端末': '', '通知設定': '' });
   }
 
-  return { handle: handle, runReminders: runReminders, adminTargets: adminTargets, seed: seed, TABLES: TABLES, KINDS: KINDS, PARKING: PARKING, ST: ST, addMonths: addMonths };
+  return { handle: handle, runReminders: runReminders, adminTargets: adminTargets, seed: seed, linkSeed: linkSeed, TABLES: TABLES, KINDS: KINDS, PARKING: PARKING, ST: ST, addMonths: addMonths };
 })();

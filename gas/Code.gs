@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v6';
+var VERSION = 'osouji-uketsuke v7';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -128,7 +128,7 @@ function ss_() {
 }
 // お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
 // 店舗・メニュー・オプション・管理者は共通で1枚。
-var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ'];
+var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL'];
 function sheetDb_(scope) {
   var ss = ss_(), cache = {}, stores = null, byName = null;
   function sheet(name) { // シートの一覧は1回だけ取る
@@ -178,7 +178,11 @@ function sheetDb_(scope) {
     // 店舗が決まっている操作では、その店舗のシートだけ読む（クーポン企画は、別店舗のURLを見分けるため全店舗）
     var only = scope && t !== 'クーポン企画' && list.some(function (s) { return s.id === scope; });
     if (only) list = list.filter(function (s) { return s.id === scope; });
-    list.forEach(function (s) { var name = s.label + '｜' + t; parts[s.id] = read(sheet(name) || makeTab(name, t)); });
+    list.forEach(function (s) {
+      var name = s.label + '｜' + t, sh = sheet(name), made = !sh;
+      parts[s.id] = read(sh || makeTab(name, t));
+      if (made && t === '友だち追加URL') Core.linkSeed(s.id).forEach(function (r) { appendRow(parts[s.id], r); }); // 作るときに1回だけ最初の中身を入れる
+    });
     var old = only ? null : sheet(t);
     if (old) { // 以前は1枚にまとめていた。残っていれば店舗ごとのシートへ移す
       var left = 0;

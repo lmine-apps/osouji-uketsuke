@@ -220,3 +220,8 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .newsitem .nstore { font-weight: 700; color: var(--navy); margin: 6px 0 2px; }
 .prefh { font-size: 15px; color: var(--navy); margin: 14px 0 6px; }
 .prefh:first-child { margin-top: 0; }
+
+/* 友だち追加URL */
+.linkitem{padding:10px 0;border-bottom:1px solid var(--line)}
+.linkitem:last-child{border-bottom:0}
+.linkurl{font-size:13px;color:var(--sub,#667);word-break:break-all;margin:4px 0;user-select:all}
