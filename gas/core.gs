@@ -111,8 +111,10 @@ var Core = (function () {
         cust = { id: cid, '店舗': store.id, uid: uid, 'LINE名': lineName, '氏名': '', '電話': '', '住所': '', '初回日時': now, '最終アクセス': now };
         db.add('顧客', cust);
       } else {
-        var patch = { '最終アクセス': now }; if (lineName && lineName !== cust['LINE名']) patch['LINE名'] = lineName;
-        db.set('顧客', cid, patch); cust = one(db, '顧客', cid);
+        // 最終アクセスは日付が変わったときだけ書く（開くたびに書くと遅くなるため）
+        var patch = {}; if (String(cust['最終アクセス'] || '').slice(0, 10) !== today) patch['最終アクセス'] = now;
+        if (lineName && lineName !== cust['LINE名']) patch['LINE名'] = lineName;
+        if (Object.keys(patch).length) { db.set('顧客', cid, patch); cust = one(db, '顧客', cid); }
       }
       var gift = req.gift ? claimGift(db, store, uid, req.gift, env) : null;
       return {

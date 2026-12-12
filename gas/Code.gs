@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v5';
+var VERSION = 'osouji-uketsuke v6';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -23,7 +23,8 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     lock.waitLock(25000);
-    var env = makeEnv_();
+    // お客様の操作は、その店舗のシートだけ読めば足りる（管理の操作は全店舗を読む）
+    var env = makeEnv_(/^admin/.test(String(req.action || '')) ? '' : String(req.store || ''));
     var data = Core.handle(req, env);
     SpreadsheetApp.flush();
     lock.releaseLock();
@@ -47,8 +48,8 @@ function dailyReminders() {
 }
 
 /* ---------- 環境（シートの読み書きと通知） ---------- */
-function makeEnv_() {
-  var notices = [], db = sheetDb_();
+function makeEnv_(scope) {
+  var notices = [], db = sheetDb_(scope);
   return {
     db: db,
     now: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); },
@@ -128,11 +129,14 @@ function ss_() {
 // お客様ごとのデータは店舗別のシートに分ける（例:「大垣墨俣店｜受付」「稲沢店｜受付」）。
 // 店舗・メニュー・オプション・管理者は共通で1枚。
 var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ'];
-function sheetDb_() {
-  var ss = ss_(), cache = {}, stores = null;
+function sheetDb_(scope) {
+  var ss = ss_(), cache = {}, stores = null, byName = null;
+  function sheet(name) { // シートの一覧は1回だけ取る
+    if (!byName) { byName = {}; ss.getSheets().forEach(function (x) { byName[x.getName()] = x; }); }
+    return byName[name] || null;
+  }
   function read(sh) {
-    var last = sh.getLastRow(), cols = sh.getLastColumn();
-    var v = last >= 1 && cols >= 1 ? sh.getRange(1, 1, last, cols).getDisplayValues() : [[]];
+    var v = sh.getDataRange().getDisplayValues(); // 1回の呼び出しでまとめて読む
     var p = { sh: sh, head: v[0].slice(), rows: [] };
     for (var i = 1; i < v.length; i++) {
       if (!v[i][0]) continue;
@@ -144,6 +148,7 @@ function sheetDb_() {
   }
   function makeTab(name, t) {
     var sh = ss.insertSheet(name, ss.getNumSheets()), head = Core.TABLES[t];
+    if (byName) byName[name] = sh;
     sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
     sh.setFrozenRows(1);
@@ -165,17 +170,21 @@ function sheetDb_() {
   function load(t) {
     if (cache[t]) return cache[t];
     if (SPLIT_.indexOf(t) < 0) {
-      var sh = ss.getSheetByName(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
+      var sh = sheet(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
       var one = read(sh);
       return (cache[t] = { split: false, parts: { '': one }, rows: one.rows });
     }
     var parts = {}, list = storeList();
-    list.forEach(function (s) { var name = s.label + '｜' + t; parts[s.id] = read(ss.getSheetByName(name) || makeTab(name, t)); });
-    var old = ss.getSheetByName(t);
+    // 店舗が決まっている操作では、その店舗のシートだけ読む（クーポン企画は、別店舗のURLを見分けるため全店舗）
+    var only = scope && t !== 'クーポン企画' && list.some(function (s) { return s.id === scope; });
+    if (only) list = list.filter(function (s) { return s.id === scope; });
+    list.forEach(function (s) { var name = s.label + '｜' + t; parts[s.id] = read(sheet(name) || makeTab(name, t)); });
+    var old = only ? null : sheet(t);
     if (old) { // 以前は1枚にまとめていた。残っていれば店舗ごとのシートへ移す
       var left = 0;
       read(old).rows.forEach(function (r) { var p = parts[r['店舗']]; if (p) appendRow(p, r); else left++; });
       if (left) old.setName(t + '（旧）'); else ss.deleteSheet(old);
+      delete byName[t];
     }
     var rows = []; list.forEach(function (s) { rows = rows.concat(parts[s.id].rows); });
     return (cache[t] = { split: true, parts: parts, rows: rows });
