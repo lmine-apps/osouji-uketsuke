@@ -91,3 +91,5 @@ var Mock = (function () {
     reset: function () { localStorage.removeItem(KEY); }
   };
 })();
+// お客様アプリの見出し。本部の公式ページと間違われないよう「◯◯店 専用受付ページ」と出す
+function pageName(n) { return (n ? n + ' ' : '') + '専用受付ページ'; }

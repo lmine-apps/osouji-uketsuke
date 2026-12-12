@@ -4,15 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>おそうじ受付</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=26">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=26">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=26">
+<title>専用受付ページ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
 <header class="top">
-  <div class="brand" id="storeName">おそうじ受付</div>
+  <div class="brand" id="storeName">専用受付ページ</div>
   <div class="tag">LINEからかんたんお申込み</div>
   <button type="button" id="cd" class="cd hidden"></button>
 </header>
@@ -110,9 +113,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=25"></script>
-<script src="core.js?v=25"></script>
-<script src="common.js?v=25"></script>
+<script src="config.js?v=26"></script>
+<script src="core.js?v=26"></script>
+<script src="common.js?v=26"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -327,7 +330,7 @@
     apply();
   }
   function apply() {
-    $('#storeName').textContent = D.store.name; document.title = D.store.name + '｜受付';
+    $('#storeName').textContent = pageName(D.store.name); document.title = pageName(D.store.name);
     var ct = (APP_CONFIG.CONTACT || {})[store] || {}, telNo = D.store.tel || ct.tel || '', hrs = D.store.hours || ct.hours || '';
     $('#inqCall').textContent = telNo ? '📞 ' + telNo : ''; $('#inqCall').href = 'tel:' + telNo.replace(/[^\d+]/g, '');
     $('#inqCall').closest('.card').classList.toggle('hidden', !telNo);
@@ -368,7 +371,7 @@
     var url = (APP_CONFIG.LINE_URL || {})[store] || '';
     try {
       var s = await api('storeInfo', { store: store });
-      $('#storeName').textContent = s.name; document.title = s.name + '｜受付';
+      $('#storeName').textContent = pageName(s.name); document.title = pageName(s.name);
       if (s.lineUrl) url = s.lineUrl;
     } catch (e) {}
     if (url) { $('#backLine').href = url; $('#backLine').classList.remove('hidden'); }
