@@ -8,13 +8,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="おそうじ管理">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=26">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=26">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=26">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=27">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=27">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=27">
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -53,10 +53,6 @@
         <div id="giftForm"></div>
       </div>
       <div class="card"><h2>URLで配っているクーポン</h2><div id="gifts"></div></div>
-      <div class="card">
-        <h2>この店舗の全員にクーポンを配る</h2>
-        <div id="issueAll"></div>
-      </div>
       <div class="card"><h2>発行したクーポン</h2><div id="couponAll"></div></div>
     </section>
     <section id="t-menus" class="hidden">
@@ -117,9 +113,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=26"></script>
-<script src="core.js?v=26"></script>
-<script src="common.js?v=26"></script>
+<script src="config.js?v=27"></script>
+<script src="core.js?v=27"></script>
+<script src="common.js?v=27"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -239,7 +235,7 @@
   async function issueClick(e) {
     var b = e.target.closest('button[data-a=issue]'); if (!b) return;
     var box = b.closest('[data-issue]'), uid = box.dataset.issue;
-    if (!uid && !await ask('全員に配りますか？', '<p>この店舗のお客様全員に発行し、LINEでお知らせします。</p>', '配る')) return;
+    if (!uid) return; // まとめて配るときは「URLで配るクーポン」を使う（全員への一括発行はやめた）
     try { var r = await call('adminIssueCoupon', { store: store, uid: uid, title: $('.ct', box).value, amount: $('.ca', box).value, expires: $('.ce', box).value }); await load(); toast(r.count + '名に発行しました。'); }
     catch (err) { toast(err.message, 'err'); }
   }
@@ -247,7 +243,6 @@
   /* ---------- クーポン ---------- */
   function renderCoupons() {
     renderGifts();
-    $('#issueAll').innerHTML = issueForm('');
     var name = function (uid) { var c = D.customers.filter(function (x) { return x.uid === uid; })[0]; return c ? (c['氏名'] || c['LINE名'] || '—') : '—'; };
     $('#couponAll').innerHTML = D.coupons.length ? D.coupons.map(function (c) {
       return '<div class="ohead" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>' + esc(name(c.uid)) + ' 様　' + esc(c['クーポン名']) + '　' + yen(c['割引額']) + '<br><span class="note">' + (c['有効期限'] ? esc(jdate(c['有効期限'])) + 'まで' : '期限なし') + (c['使用日時'] ? '／' + esc(c['使用日時']) + ' ' + esc(c['使用者']) + 'が使用' : '') + '</span></span><span class="badge ' + (c['状態'] === '未使用' ? 'fix' : 'cancel') + '">' + esc(c['状態']) + '</span></div>';
