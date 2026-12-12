@@ -5,7 +5,8 @@
  * スクリプトプロパティ（URLや鍵はここだけに置く。コードやシートには書かない）
  *   BEACON_<店舗ID>_<種類>   例: BEACON_INAZAWA_RECEIVED = https://autosns.jp/api/call-beacon/xxxx/
  *     お客様向けの種類: RECEIVED(受付完了) CONFIRMED(日程確定) CANCELED(キャンセル) DONE(作業完了のお礼)
- *                       COUPON(クーポンが届いた) REMIND(○か月後のリマインド)
+ *                       COUPON(クーポンが届いた) REMIND(メニューごとの○か月後のリマインド)
+ *                       ※ DONE は作業終了の5分後、FOLLOWUP(その後いかがですか) は作業終了の1か月後に送る
  *     管理者向けの種類: ADMIN_NEW ADMIN_CANCEL ADMIN_CONFIRM ADMIN_COUPON ADMIN_REMIND
  *                       （個別に無ければ BEACON_<店舗ID>_ADMIN を使う）
  *     ※ 末尾は「/」まで。uid はこちらで足します。設定の無い種類は送らないだけでエラーにはなりません。
@@ -15,7 +16,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v10';
+var VERSION = 'osouji-uketsuke v11';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -55,7 +56,7 @@ function makeEnv_(scope) {
     now: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); },
     today: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); },
     id: function (p) { return p + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 6); },
-    customer: function (store, uid, kind) { notices.push({ to: 'customer', store: store, uid: uid, kind: kind }); },
+    customer: function (store, uid, kind, opt) { notices.push({ to: 'customer', store: store, uid: uid, kind: kind, delayMin: opt && opt.delayMin, orderId: opt && opt.orderId }); },
     admins: function (store, kind, title, body) {
       Core.adminTargets(db, store, kind).forEach(function (t) {
         if (t.lineUid) notices.push({ to: 'adminLine', store: t.lineStore, uid: t.lineUid, kind: kind });
@@ -65,13 +66,53 @@ function makeEnv_(scope) {
     flushNotices: function () {
       notices.forEach(function (n) {
         try {
-          if (n.to === 'customer') beacon_(n.store, n.kind.toUpperCase(), n.uid);
+          if (n.to === 'customer' && n.delayMin) queueDelayed_(n);
+          else if (n.to === 'customer') beacon_(n.store, n.kind.toUpperCase(), n.uid);
           else if (n.to === 'adminLine') beacon_(n.store, 'ADMIN_' + n.kind.toUpperCase(), n.uid, 'ADMIN');
           else if (n.to === 'push') push_(n);
         } catch (err) { console.error('通知の失敗', n.to, n.kind || '', String(err)); }
       });
     }
   };
+}
+
+/* ---------- 少し待ってから送る通知（作業終了の5分後のお礼など） ----------
+ * 待ちの一覧はスクリプトプロパティ DELAY_QUEUE に置き、1回きりのトリガーで delayedNotices を動かす。
+ * 送る直前に、受付がまだ「作業完了」かを見る（その間に「終了を取り消す」を押していたら送らない）。 */
+function queueDelayed_(n) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var p = PropertiesService.getScriptProperties(), q = JSON.parse(p.getProperty('DELAY_QUEUE') || '[]');
+    ScriptApp.newTrigger('delayedNotices').timeBased().after(n.delayMin * 60000).create();
+    q.push({ s: n.store, u: n.uid, k: n.kind, o: n.orderId || '', at: Date.now() + n.delayMin * 60000 });
+    p.setProperty('DELAY_QUEUE', JSON.stringify(q));
+  } catch (err) { // 予約できないときは、待たずにすぐ送る（送らないよりよい）
+    console.error('予約送信の失敗（すぐ送ります）', String(err));
+    beacon_(n.store, n.kind.toUpperCase(), n.uid);
+  } finally { lock.releaseLock(); }
+}
+function delayedNotices() {
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  var due = [], rest = [];
+  try {
+    var p = PropertiesService.getScriptProperties(), now = Date.now();
+    JSON.parse(p.getProperty('DELAY_QUEUE') || '[]').forEach(function (x) { (x.at <= now + 30000 ? due : rest).push(x); });
+    p.setProperty('DELAY_QUEUE', JSON.stringify(rest));
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'delayedNotices') ScriptApp.deleteTrigger(t); });
+    if (rest.length) { // まだ時間の来ていない分は、いちばん早いものに合わせてもう一度予約する
+      var next = rest.reduce(function (m, x) { return Math.min(m, x.at); }, Infinity);
+      ScriptApp.newTrigger('delayedNotices').timeBased().after(Math.max(60000, next - now)).create();
+    }
+  } finally { lock.releaseLock(); }
+  if (!due.length) return;
+  var orders = {}; sheetDb_().all('受付').forEach(function (o) { orders[o.id] = o; });
+  due.forEach(function (x) {
+    try {
+      if (x.o && (!orders[x.o] || orders[x.o]['状態'] !== Core.ST.DONE)) return; // 取り消されていたら送らない
+      beacon_(x.s, String(x.k).toUpperCase(), x.u);
+    } catch (err) { console.error('予約送信の失敗', x.k, String(err)); }
+  });
+  console.log('予約送信: ' + due.length + '件');
 }
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
@@ -198,6 +239,10 @@ function sheetDb_(scope) {
     add: function (t, o) {
       var d = load(t), p = d.parts[d.split ? o['店舗'] : ''];
       if (!p) throw new Error('店舗「' + o['店舗'] + '」のシートがありません。');
+      (Core.TABLES[t] || []).forEach(function (k) { // あとから増えた列は、見出しを足してから書く
+        if (p.head.indexOf(k) >= 0 || o[k] == null || o[k] === '') return;
+        p.head.push(k); p.sh.getRange(1, p.head.length).setNumberFormat('@').setValue(k).setFontWeight('bold').setBackground('#BBDCF9');
+      });
       var copy = appendRow(p, o);
       if (d.split) d.rows.push(copy);
     },

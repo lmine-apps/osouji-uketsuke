@@ -50,7 +50,7 @@ async function api_(action, data) {
 
 /* ---------- 試作モード：スプシの代わりにこのブラウザの保存領域を使う ---------- */
 var Mock = (function () {
-  var KEY = 'osouji_mock_db_v9', PASS = '0000';
+  var KEY = 'osouji_mock_db_v10', PASS = '0000';
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
   function makeDb(data) {
     return {
@@ -62,7 +62,7 @@ var Mock = (function () {
   }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
-  var CUST = { received: '受付完了', confirmed: '日程確定', canceled: 'キャンセル', done: '作業完了のお礼', coupon: 'クーポンのお知らせ', remind: 'リマインド' };
+  var CUST = { received: '受付完了', confirmed: '日程確定', canceled: 'キャンセル', done: '作業完了のお礼', coupon: 'クーポンのお知らせ', remind: 'リマインド', followup: '作業後のおうかがい（1か月後）' };
   function env(data) {
     var db = makeDb(data);
     return {
@@ -70,7 +70,7 @@ var Mock = (function () {
       now: function () { var d = new Date(); return ymd(d) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); },
       today: function () { return ymd(new Date()); },
       id: function (p) { return p + ymd(new Date()).slice(2).replace(/-/g, '') + '-' + Math.random().toString(16).slice(2, 8); },
-      customer: function (store, uid, kind) { toast('（試作）お客様のLINEへ：' + (CUST[kind] || kind), 'mock'); },
+      customer: function (store, uid, kind, opt) { toast('（試作）お客様のLINEへ：' + (CUST[kind] || kind) + (opt && opt.delayMin ? '（' + opt.delayMin + '分後に送信）' : ''), 'mock'); },
       admins: function (store, kind, title, body) { var to = Core.adminTargets(db, store, kind).filter(function (t) { return t.lineUid || t.pushTokens.length; }).length; toast('（試作）管理者へ通知（LINE/プッシュの宛先 ' + to + '人）：' + title + ' ' + body, 'mock'); }
     };
   }

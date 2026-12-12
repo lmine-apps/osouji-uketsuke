@@ -7,6 +7,8 @@ var Core = (function () {
   var ST = { NEW: '仮受付', CALLED: '受注確定', FIX: '日程確定', DONE: '作業完了', LOST: '未受注', CANCEL: 'キャンセル' };
   var CUST_ST = { '受注確定': '受付確定', '未受注': '終了' }; // お客様の画面での見せ方
   var PARKING = ['敷地内にあり', '近隣コインパーキング', 'なし'];
+  var DONE_DELAY_MIN = 5;  // 作業終了のお礼（感想のお願い）は、ボタンを押した5分後に送る
+  var FOLLOWUP_MONTHS = 1; // 「その後いかがですか」は、作業終了の1か月後に送る
   var KINDS = { new: '新規受付', inquiry: 'お問い合わせ', cancel: 'キャンセル', coupon: 'クーポン使用' }; // 管理者へ知らせるできごと
 
   var TABLES = {
@@ -19,7 +21,7 @@ var Core = (function () {
       '使用クーポン', '割引額', '受付日時'],
     'クーポン': ['id', '店舗', 'uid', 'クーポン名', '割引額', '有効期限', '状態', '使用日時', '使用者', '受付ID', '発行日時', '企画ID'],
     'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時'],
-    'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時'],
+    'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時', '種類'], // 種類: 空＝メニューごとのリマインド / followup＝作業1か月後の「その後いかがですか」
     '管理者': ['id', '名前', 'パスコード', '店舗', 'LINEuid', 'プッシュ端末', '通知設定'],
     'お知らせ': ['id', '店舗', '種類', 'タイトル', '内容', '日時'],
     '友だち追加URL': ['id', '店舗', '名前', 'URL', 'メモ', '表示順', '表示']
@@ -142,7 +144,7 @@ var Core = (function () {
           parking: (function () { var last = mine('受付').filter(function (o) { return o['メニューID']; }).pop(); return last ? last['駐車場'] || '' : ''; })() }, // 前回の申込で選んだ駐車場
         orders: mine('受付').map(custOrder).reverse(),
         coupons: mine('クーポン').map(custCoupon).reverse(),
-        nexts: mine('リマインド').filter(function (r) { return r['状態'] === '待機'; }).map(function (r) { return { menu: r['メニュー名'], date: r['予定日'] }; })
+        nexts: mine('リマインド').filter(function (r) { return r['状態'] === '待機' && !r['種類']; }).map(function (r) { return { menu: r['メニュー名'], date: r['予定日'] }; })
       };
     }
     if (!cust) err('最初の画面から開き直してください。');
@@ -283,12 +285,18 @@ var Core = (function () {
       var ms = db.all('メニュー'), ids2 = o2['メニューID'].split(',');
       ms.filter(function (m) { return ids2.indexOf(m.id) >= 0 && num(m['リマインド月数']) > 0; }).forEach(function (m) {
         // 同じメニューの古い待機分は取り消して、今回の完了日から数え直す
-        db.all('リマインド').filter(function (r) { return r['店舗'] === o2['店舗'] && r.uid === o2.uid && r['メニュー名'] === m['メニュー名'] && r['状態'] === '待機'; })
+        db.all('リマインド').filter(function (r) { return r['店舗'] === o2['店舗'] && r.uid === o2.uid && !r['種類'] && r['メニュー名'] === m['メニュー名'] && r['状態'] === '待機'; })
           .forEach(function (r) { db.set('リマインド', r.id, { '状態': '取消' }); });
         db.add('リマインド', { id: env.id('M'), '店舗': o2['店舗'], uid: o2.uid, '受付ID': o2.id, 'メニュー名': m['メニュー名'],
-          '予定日': addMonths(today, num(m['リマインド月数'])), '状態': '待機', '送信日時': '' });
+          '予定日': addMonths(today, num(m['リマインド月数'])), '状態': '待機', '送信日時': '', '種類': '' });
       });
-      env.customer(o2['店舗'], o2.uid, 'done');
+      if (o2['メニューID']) { // その後のうかがい（お問い合わせだけの受付には送らない）。前の待機分があれば、今回の完了日から数え直す
+        db.all('リマインド').filter(function (r) { return r['店舗'] === o2['店舗'] && r.uid === o2.uid && r['種類'] === 'followup' && r['状態'] === '待機'; })
+          .forEach(function (r) { db.set('リマインド', r.id, { '状態': '取消' }); });
+        db.add('リマインド', { id: env.id('M'), '店舗': o2['店舗'], uid: o2.uid, '受付ID': o2.id, 'メニュー名': '作業後のおうかがい',
+          '予定日': addMonths(today, FOLLOWUP_MONTHS), '状態': '待機', '送信日時': '', '種類': 'followup' });
+      }
+      env.customer(o2['店舗'], o2.uid, 'done', { delayMin: DONE_DELAY_MIN, orderId: o2.id });
       return {};
     }
     if (a === 'adminMark') { // 日時を入れずに印だけ付ける。お客様へのLINEは送らない
@@ -457,7 +465,7 @@ var Core = (function () {
   function runReminders(env) {
     var db = env.db, today = env.today(), n = 0;
     db.all('リマインド').filter(function (r) { return r['状態'] === '待機' && r['予定日'] && r['予定日'] <= today; }).forEach(function (r) {
-      env.customer(r['店舗'], r.uid, 'remind');
+      env.customer(r['店舗'], r.uid, r['種類'] === 'followup' ? 'followup' : 'remind');
       db.set('リマインド', r.id, { '状態': '送信済', '送信日時': env.now() });
       var s = one(db, '店舗', r['店舗']), c = one(db, '顧客', r['店舗'] + ':' + r.uid);
       n++;
