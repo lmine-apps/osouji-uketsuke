@@ -15,9 +15,9 @@ self.APP_CONFIG = {
     inazawa: { tel: '0120-47-2003', hours: '9:00〜18:00' }
   },
 
-  // プッシュ通知（Firebase）。使うときに Firebase コンソールの値を入れる。空なら管理アプリに「未設定」と出るだけ
-  FIREBASE: null, // { apiKey:'', authDomain:'', projectId:'', messagingSenderId:'', appId:'' }
-  VAPID_KEY: ''
+  // プッシュ通知（Firebase）。使うときに Firebase コンソールの値を入れる。どちらも公開してよい値（秘密の鍵はGAS側のスクリプトプロパティ）
+  FIREBASE: { apiKey: 'AIzaSyBmT20aqBVg5k0RbxhvA-ytEY25xh2PVnc', authDomain: 'osouji-uketsuke.firebaseapp.com', projectId: 'osouji-uketsuke', messagingSenderId: '224051394134', appId: '1:224051394134:web:17d58e91728cd4bb576df7' },
+  VAPID_KEY: 'BC52hTfKJsCYqWA1oyjF2bDF55Qdf8YBG25jsxQ9euf4x8qLu6Ajtu70x1iGFGCqD5JDbwfkOe2dIm6Ddr3rd8w'
 };
 // URLに ?mock=1 を付けると試作モード（このブラウザの中だけで動き、スプシにもLINEにも触れない）
 try { if (/[?&]mock=1(&|$)/.test(self.location.search)) self.APP_CONFIG.GAS_URL = ''; } catch (e) {}

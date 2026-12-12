@@ -55,6 +55,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue2); bor
 .badge.called { background: #ece8fb; color: #5b3fb0; }
 .badge.done { background: #e4f5ea; color: var(--ok); }
 .badge.cancel { background: #eee; color: #777; }
+.badge.first { background: #fff1e3; color: #b65300; }
+.badge.rep { background: #e4f5ea; color: var(--ok); }
+.ohead b .badge { font-size: 11px; vertical-align: middle; margin-left: 2px; }
 .kv { display: grid; grid-template-columns: 5.5em 1fr; gap: 4px 10px; font-size: 14px; margin-top: 8px; }
 .kv dt { color: var(--sub); } .kv dd { margin: 0; word-break: break-word; }
 .ohead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -114,9 +114,10 @@
   </nav>
 </div>
 
-<script src="config.js?v=24"></script>
-<script src="core.js?v=24"></script>
-<script src="common.js?v=24"></script>
+<datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
+<script src="config.js?v=25"></script>
+<script src="core.js?v=25"></script>
+<script src="common.js?v=25"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -152,11 +153,19 @@
   }
   // 住所をタップでGoogleマップ。住所がない受付（お問い合わせなど）は「—」
   function mapLink(a) { return a ? '<a class="maplink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a) + '">' + esc(a) + ' <span class="pin">📍地図</span></a>' : '—'; }
+  // 新規かリピートか：そのお客様の「作業完了」になった過去の受付を見る（新しい順）
+  function pastDone(uid, exceptId) {
+    return D.orders.filter(function (x) { return x.uid === uid && x.id !== exceptId && x['状態'] === '作業完了' && x['作業日']; })
+      .sort(function (a, b) { return a['作業日'] < b['作業日'] ? 1 : -1; });
+  }
+  function sdate(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(d || '')); if (!m) return ''; return (m[1] !== String(D.today).slice(0, 4) ? m[1].slice(2) + '/' : '') + (+m[2]) + '/' + (+m[3]); }
+  function repBadge(past) { return past.length ? '<span class="badge rep">リピート ' + (past.length + 1) + '回目</span>' : '<span class="badge first">新規</span>'; }
   function orderCard(o) {
-    var s = o['状態'], cps = liveCoupons(o.uid);
-    var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
+    var s = o['状態'], cps = liveCoupons(o.uid), past = pastDone(o.uid, o.id);
+    var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様 ' + repBadge(past) + '</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
       '<dt>メニュー</dt><dd>' + esc(o['メニュー']) + '（目安 ' + yen(o['見積合計']) + ' 税込）</dd>';
     if (o['作業日']) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o['作業日'])) + ' ' + esc(o['作業時間']) + '</b>' + (o['作業日'] === D.today ? '　<span class="badge new">本日</span>' : '') + '</dd>';
+    if (past.length) h += '<dt>過去の作業</dt><dd>' + past.slice(0, 3).map(function (x) { return esc(sdate(x['作業日'])); }).join('・') + (past.length > 3 ? ' ほか' : '') + '（計' + past.length + '回）</dd>';
     h += '<dt>希望曜日</dt><dd>' + (o['希望曜日'] ? esc(o['希望曜日']) : '未選択') + '（' + esc(o['希望時間帯']) + '）</dd>' +
       '<dt>電話</dt><dd><a class="tel" href="tel:' + esc(o['電話']) + '">' + esc(o['電話']) + '</a></dd>' +
       '<dt>住所</dt><dd>' + mapLink(o['住所']) + '</dd>' +
@@ -168,7 +177,7 @@
       '<dt>注文日時</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
       '<div class="smemo"><label>店のメモ<small>（お客様には見えません）</small></label><div class="inline"><textarea class="sm" rows="2" maxlength="500" placeholder="例：12/18に電話済み。20日午後で調整中">' + esc(o['店メモ'] || '') + '</textarea><button class="btn" data-a="memo">メモを保存</button></div></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
-      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" placeholder="時間（例 10:00〜）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
+      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" list="timeList" autocomplete="off" placeholder="時間（選択・入力）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
       if (s === '仮受付') h += '<p class="note">日時をアプリに入れない場合は、下の「受注確定」を押してください。</p>';
     }
     h += '<div class="row">';
@@ -210,8 +219,8 @@
     var list = D.customers.filter(function (c) { return !w || (c['氏名'] + c['電話'] + c['LINE名']).indexOf(w) >= 0; });
     $('#customers').innerHTML = list.length ? list.map(function (c) {
       var os = D.orders.filter(function (o) { return o.uid === c.uid; }), cps = D.coupons.filter(function (x) { return x.uid === c.uid; });
-      var rs = D.reminders.filter(function (r) { return r.uid === c.uid && r['状態'] === '待機'; }), open = openCust === c.uid;
-      var h = '<div class="card" data-u="' + esc(c.uid) + '"><div class="ohead" data-a="toggle" style="cursor:pointer"><b>' + esc(c['氏名'] || '（お名前未登録）') + '</b><span class="note">LINE名：' + esc(c['LINE名'] || '—') + '　受付 ' + os.length + '件 ' + (open ? '▲' : '▼') + '</span></div>';
+      var rs = D.reminders.filter(function (r) { return r.uid === c.uid && r['状態'] === '待機'; }), open = openCust === c.uid, dn = pastDone(c.uid, '');
+      var h = '<div class="card" data-u="' + esc(c.uid) + '"><div class="ohead" data-a="toggle" style="cursor:pointer"><b>' + esc(c['氏名'] || '（お名前未登録）') + ' ' + (dn.length ? '<span class="badge rep">実施' + dn.length + '回・前回 ' + esc(sdate(dn[0]['作業日'])) + '</span>' : '<span class="badge first">新規</span>') + '</b><span class="note">LINE名：' + esc(c['LINE名'] || '—') + '　受付 ' + os.length + '件 ' + (open ? '▲' : '▼') + '</span></div>';
       if (!open) return h + '</div>';
       h += '<dl class="kv"><dt>電話</dt><dd>' + (c['電話'] ? '<a class="tel" href="tel:' + esc(c['電話']) + '">' + esc(c['電話']) + '</a>' : '—') + '</dd><dt>住所</dt><dd>' + esc(c['住所'] || '—') + '</dd><dt>UID</dt><dd class="note">' + esc(c.uid) + '</dd><dt>初回</dt><dd>' + esc(c['初回日時']) + '</dd></dl>';
       h += '<div class="cat">履歴</div>' + (os.length ? os.map(function (o) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(jdate(o['作業日'] || o['受付日時'])) + '　' + esc(o['メニュー']) + '</span><span class="badge ' + stClass(o['状態']) + '">' + esc(o['状態']) + '</span></div>'; }).join('') : '<p class="note">まだありません。</p>');
