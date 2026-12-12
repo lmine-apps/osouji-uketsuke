@@ -15,7 +15,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v7';
+var VERSION = 'osouji-uketsuke v8';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -200,6 +200,12 @@ function sheetDb_(scope) {
       if (!p) throw new Error('店舗「' + o['店舗'] + '」のシートがありません。');
       var copy = appendRow(p, o);
       if (d.split) d.rows.push(copy);
+    },
+    del: function (t, id) { // 行ごと消す（下の行は1つ上へ詰まる）
+      var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+      var p = r._p, n = r._row; p.sh.deleteRow(n);
+      p.rows.splice(p.rows.indexOf(r), 1); if (d.rows !== p.rows) d.rows.splice(d.rows.indexOf(r), 1);
+      p.rows.forEach(function (x) { if (x._row > n) x._row--; });
     },
     set: function (t, id, patch) {
       var d = load(t), r = d.rows.filter(function (x) { return x.id === id; })[0]; if (!r) return;

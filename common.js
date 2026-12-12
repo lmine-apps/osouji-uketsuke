@@ -50,12 +50,13 @@ async function api_(action, data) {
 
 /* ---------- 試作モード：スプシの代わりにこのブラウザの保存領域を使う ---------- */
 var Mock = (function () {
-  var KEY = 'osouji_mock_db_v8', PASS = '0000';
+  var KEY = 'osouji_mock_db_v9', PASS = '0000';
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
   function makeDb(data) {
     return {
       all: function (t) { return data[t] || (data[t] = []); },
       add: function (t, o) { (data[t] || (data[t] = [])).push(Object.assign({}, o)); },
+      del: function (t, id) { data[t] = (data[t] || []).filter(function (x) { return x.id !== id; }); },
       set: function (t, id, patch) { var r = (data[t] || []).filter(function (x) { return x.id === id; })[0]; if (r) Object.assign(r, patch); }
     };
   }

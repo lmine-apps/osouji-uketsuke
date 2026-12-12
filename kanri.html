@@ -12,7 +12,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -108,9 +108,9 @@
   </nav>
 </div>
 
-<script src="config.js?v=15"></script>
-<script src="core.js?v=15"></script>
-<script src="common.js?v=15"></script>
+<script src="config.js?v=16"></script>
+<script src="core.js?v=16"></script>
+<script src="common.js?v=16"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -372,7 +372,7 @@
     return '<div class="edit" data-l="' + esc(l.id || '') + '"><label class="f">名前</label><input type="text" class="l-name" placeholder="例 チラシ用入口" value="' + esc(l.name || '') + '">' +
       '<label class="f">URL</label><input type="text" class="l-url" inputmode="url" placeholder="https://…" value="' + esc(l.url || '') + '">' +
       '<label class="f">メモ（なくてもOK）</label><input type="text" class="l-memo" value="' + esc(l.memo || '') + '">' +
-      '<div class="row"><button class="btn ' + (l.id ? 'primary' : 'orange') + '" data-a="linkSave">' + (l.id ? '保存' : 'URLを追加') + '</button>' + (l.id ? '<button class="btn ghost" data-a="linkHide">一覧から外す</button>' : '') + '</div></div>';
+      '<div class="row"><button class="btn ' + (l.id ? 'primary' : 'orange') + '" data-a="linkSave">' + (l.id ? '保存' : 'URLを追加') + '</button>' + (l.id ? '<button class="btn ghost" data-a="linkDel">削除</button>' : '') + '</div></div>';
   }
   function renderLinks() {
     $('#links').innerHTML = (D.links = D.links || []).length ? D.links.map(function (l) {
@@ -387,9 +387,9 @@
     if (b.dataset.a === 'linkCopy') return copy(l.url, '「' + l.name + '」のURLをコピーしました。');
     if (b.dataset.a === 'linkEdit') { openLink = openLink === l.id ? '' : l.id; return renderLinks(); }
     var f = b.closest('.edit');
-    if (b.dataset.a === 'linkHide') {
-      if (!await ask('一覧から外しますか？', '<p>「' + esc(l.name) + '」をこの画面に出さないようにします。スプレッドシートには残ります。</p>', '外す', true)) return;
-      return act('adminLinkSave', { store: store, link: { id: l.id, hide: true } }, '一覧から外しました。');
+    if (b.dataset.a === 'linkDel') {
+      if (!await ask('削除しますか？', '<p>「' + esc(l.name) + '」を消します。スプレッドシートからも消えます。</p>', '削除する', true)) return;
+      return act('adminLinkSave', { store: store, link: { id: l.id, del: true } }, '削除しました。');
     }
     if (b.dataset.a === 'linkSave') {
       if (await act('adminLinkSave', { store: store, link: { id: f.dataset.l, name: $('.l-name', f).value, url: $('.l-url', f).value.trim(), memo: $('.l-memo', f).value } }, '保存しました。')) { openLink = ''; renderLinks(); }

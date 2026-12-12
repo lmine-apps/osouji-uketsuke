@@ -25,8 +25,7 @@ var Core = (function () {
   // 友だち追加URLの最初の中身（シートを作るときに1回だけ入る。あとは管理アプリかスプシで直す）
   var LINKS0 = {
     ogaki: [['DM入口', 'https://cvs51pl6.autosns.app/addfriend/s/s4Z0HtO7Nd/@139fjqhn'],
-      ['通常入口（キャンペーンなし）', 'https://cvs51pl6.autosns.app/line'],
-      ['友だち紹介用入口', 'https://cvs51pl6.autosns.app/addfriend/s/MuKiSDLI85/@139fjqhn']]
+      ['通常入口（キャンペーンなし）', 'https://cvs51pl6.autosns.app/line']]
   };
   function linkSeed(sid) {
     return (LINKS0[sid] || []).map(function (x, i) { return { id: 'L-' + sid + '-' + (i + 1), '店舗': sid, '名前': x[0], 'URL': x[1], 'メモ': '', '表示順': String((i + 1) * 10), '表示': '○' }; });
@@ -366,11 +365,11 @@ var Core = (function () {
       }
       db.set('店舗', s10, sp); return {};
     }
-    if (a === 'adminLinkSave') { // 友だち追加URLの追加・編集（hide で一覧から外す。行はスプシに残る）
+    if (a === 'adminLinkSave') { // 友だち追加URLの追加・編集（del で行ごと消す）
       var s13 = str(req.store, 40), li = req.link || {}; if (!can(s13)) err('この店舗は見られません。');
       var l0 = li.id ? one(db, '友だち追加URL', str(li.id, 60)) : null;
       if (li.id && (!l0 || l0['店舗'] !== s13)) err('URLが見つかりません。');
-      if (l0 && li.hide) { db.set('友だち追加URL', l0.id, { '表示': '×' }); return {}; }
+      if (l0 && li.del) { db.del('友だち追加URL', l0.id); return {}; }
       var lrow = { '名前': str(li.name, 40), 'URL': str(li.url, 300), 'メモ': str(li.memo, 200) };
       if (!lrow['名前']) err('名前を入れてください。');
       if (!/^https:\/\/[\w.\-]+(\/\S*)?$/.test(lrow['URL'])) err('URLは https:// から始まる形で入れてください。');
