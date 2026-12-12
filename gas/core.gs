@@ -259,6 +259,7 @@ var Core = (function () {
       var lineUid = lineMap(ad);
       return {
         today: today, store: sid, kinds: KINDS,
+        sheetUrl: env.sheetUrl ? env.sheetUrl(sid) : '', // スプレッドシート（その店舗の受付シート）を開くURL
         stores: stores.map(function (s) { return { id: s.id, name: s['店舗名'] }; }),
         orders: inStore('受付').reverse(), customers: inStore('顧客').reverse(),
         coupons: inStore('クーポン').reverse(), reminders: inStore('リマインド').reverse(),

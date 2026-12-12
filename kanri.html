@@ -8,13 +8,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="おそうじ管理">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=27">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=27">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=27">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=28">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=28">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=28">
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -31,7 +31,7 @@
 
 <div id="app" class="hidden">
   <header class="top">
-    <div class="ohead"><div class="brand">受付 管理</div><button class="btn ghost sm" id="refresh">更新</button></div>
+    <div class="ohead"><div class="brand">受付 管理</div><div class="topbtns"><a class="btn ghost sm hidden" id="sheetLink" target="_blank" rel="noopener">📊 スプシ</a><button class="btn ghost sm" id="refresh">更新</button></div></div>
     <div class="seg" id="stores"></div>
   </header>
   <main class="wrap wide">
@@ -113,9 +113,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=27"></script>
-<script src="core.js?v=27"></script>
-<script src="common.js?v=27"></script>
+<script src="config.js?v=28"></script>
+<script src="core.js?v=28"></script>
+<script src="common.js?v=28"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -133,6 +133,9 @@
     D = await call('adminData', { store: store });
     store = D.store; try { localStorage.setItem('osouji_admin_store', store); } catch (e) {}
     $('#stores').innerHTML = D.stores.map(function (s) { return '<button data-s="' + esc(s.id) + '" class="' + (s.id === store ? 'on' : '') + '">' + esc(s.name.replace('おそうじ本舗', '').trim()) + '</button>'; }).join('');
+    // スプレッドシートを開くボタン（いま見ている店舗の受付シートが開く。Googleにログインしていて、共有されている人だけ見られる）
+    var sl = $('#sheetLink'), su = /^https:\/\/docs\.google\.com\//.test(D.sheetUrl || '') ? D.sheetUrl : '';
+    sl.classList.toggle('hidden', !su); if (su) sl.href = su; else sl.removeAttribute('href');
     renderNews(); renderOrders(); renderCustomers(); renderCoupons(); renderMenus(); renderSettings();
   }
   async function act(action, data, okMsg) {

@@ -16,7 +16,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v14';
+var VERSION = 'osouji-uketsuke v15';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -53,6 +53,7 @@ function makeEnv_(scope) {
   var notices = [], db = sheetDb_(scope);
   return {
     db: db,
+    sheetUrl: function (store) { return db.url(store); },
     now: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); },
     today: function () { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); },
     id: function (p) { return p + Utilities.formatDate(new Date(), TZ, 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 6); },
@@ -235,6 +236,11 @@ function sheetDb_(scope) {
     return (cache[t] = { split: true, parts: parts, rows: rows });
   }
   return {
+    // 管理アプリの「スプシ」ボタンの行き先（その店舗の受付シートを直接ひらく）
+    url: function (storeId) {
+      var s = storeList().filter(function (x) { return x.id === storeId; })[0], sh = s && sheet(s.label + '｜受付');
+      return 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit' + (sh ? '#gid=' + sh.getSheetId() : '');
+    },
     all: function (t) { return load(t).rows; },
     add: function (t, o) {
       var d = load(t), p = d.parts[d.split ? o['店舗'] : ''];
