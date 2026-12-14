@@ -10,7 +10,7 @@
 <title>専用受付ページ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -113,9 +113,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=31"></script>
-<script src="core.js?v=31"></script>
-<script src="common.js?v=31"></script>
+<script src="config.js?v=32"></script>
+<script src="core.js?v=32"></script>
+<script src="common.js?v=32"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -287,13 +287,15 @@
     var g = $('#goOrder'); if (g) g.onclick = function () { show('order'); };
   }
 
+  // クーポンの画像（Googleドライブの画像だけ。読めなかったら画像の枠ごと消す）
+  function cimg(u) { return /^https:\/\/drive\.google\.com\/thumbnail\?/.test(u || '') ? '<img class="cimg" src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : ''; }
   function renderCoupons() {
     var live = D.coupons.filter(function (c) { return c.status === '未使用' && (!c.expires || c.expires >= D.today); });
     $('#cBadge').textContent = live.length ? '（' + live.length + '）' : '';
     $('#couponList').innerHTML = D.coupons.length ? D.coupons.map(function (c) {
       var dead = c.status !== '未使用' || (c.expires && c.expires < D.today);
       var st = c.status === '使用済' ? '使用済み（' + esc(jdate(c.usedAt)) + '）' : (dead ? '期限切れ' : (c.expires ? esc(jdate(c.expires)) + ' まで' : '期限なし'));
-      return '<div class="coupon ' + (dead ? 'used' : '') + '"><div>' + esc(c.name) + '</div><div class="amt">' + yen(c.amount) + ' 引き</div><div class="note">' + st + '</div></div>';
+      return '<div class="coupon ' + (dead ? 'used' : '') + '">' + cimg(c.image) + '<div>' + esc(c.name) + '</div><div class="amt">' + yen(c.amount) + ' 引き</div><div class="note">' + st + '</div></div>';
     }).join('') : '<div class="empty">いまお持ちのクーポンはありません。</div>';
   }
 
@@ -360,7 +362,11 @@
 
   async function giftResult(g) {
     if (!g) return;
-    if (g.ok) { show('coupon'); await ask('クーポンを受け取りました', '<div class="coupon"><div>' + esc(g.name) + '</div><div class="amt">' + yen(g.amount) + ' 引き</div><div class="note">' + (g.expires ? esc(jdate(g.expires)) + ' まで' : '期限なし') + '</div></div><p>作業当日に、スタッフの前でお使いください。</p>', 'OK', false, true); }
+    if (g.ok) { // 受け取ったら、そのまま申込へ進めるようにする
+      show('coupon');
+      var go = await ask('クーポンを受け取りました', '<div class="coupon">' + cimg(g.image) + '<div>' + esc(g.name) + '</div><div class="amt">' + yen(g.amount) + ' 引き</div><div class="note">' + (g.expires ? esc(jdate(g.expires)) + ' まで' : '期限なし') + '</div></div><p>クーポンは「クーポン」の画面に入りました。作業当日に、スタッフの前でお使いください。</p>', '申し込む', false, false, 'あとで');
+      if (go) { show('order'); orderMode('menu'); }
+    }
     else { if (g.already) show('coupon'); toast(g.msg, g.already ? '' : 'err'); }
   }
 

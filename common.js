@@ -13,11 +13,11 @@ function toast(msg, kind) {
   setTimeout(function () { t.remove(); }, kind === 'mock' ? 6000 : 3500);
 }
 // 確認の小窓。OKなら true
-function ask(title, bodyHtml, okLabel, danger, okOnly) {
+function ask(title, bodyHtml, okLabel, danger, okOnly, cancelLabel) {
   return new Promise(function (res) {
     var w = document.createElement('div'); w.className = 'modal';
     w.innerHTML = '<div class="modal-card"><h3>' + esc(title) + '</h3><div class="modal-body">' + (bodyHtml || '') + '</div>' +
-      '<div class="row">' + (okOnly ? '' : '<button class="btn ghost" data-x="0">やめる</button>') + '<button class="btn ' + (danger ? 'red' : 'primary') + '" data-x="1">' + esc(okLabel || 'OK') + '</button></div></div>';
+      '<div class="row">' + (okOnly ? '' : '<button class="btn ghost" data-x="0">' + esc(cancelLabel || 'やめる') + '</button>') + '<button class="btn ' + (danger ? 'red' : 'primary') + '" data-x="1">' + esc(okLabel || 'OK') + '</button></div></div>';
     w.addEventListener('click', function (e) { var x = e.target.getAttribute('data-x'); if (x == null && e.target !== w) return; w.remove(); res(x === '1'); });
     document.body.appendChild(w);
   });

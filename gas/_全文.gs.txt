@@ -19,8 +19,8 @@ var Core = (function () {
     '受付': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '作業住所', '駐車場', 'メニュー', 'メニューID', '見積合計',
       '希望曜日', '希望時間帯', 'メモ', '状態', '作業日', '作業時間', '完了日時',
       '使用クーポン', '割引額', '受付日時', '店メモ', '注文内容'], // 店メモ＝店側だけのメモ（お客様には見せない）／注文内容＝選んだメニュー・台数・オプション（「前回と同じ内容」用）
-    'クーポン': ['id', '店舗', 'uid', 'クーポン名', '割引額', '有効期限', '状態', '使用日時', '使用者', '受付ID', '発行日時', '企画ID'],
-    'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時'],
+    'クーポン': ['id', '店舗', 'uid', 'クーポン名', '割引額', '有効期限', '状態', '使用日時', '使用者', '受付ID', '発行日時', '企画ID', '画像'],
+    'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時', '有効月数', '画像'], // 有効月数＝受け取った日から◯か月（入っていれば有効期限より優先）／画像＝Googleドライブの画像
     'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時', '種類'], // 種類: 空＝メニューごとのリマインド / followup＝作業1か月後の「その後いかがですか」
     '管理者': ['id', '名前', 'パスコード', '店舗', 'LINEuid', 'プッシュ端末', '通知設定'],
     'お知らせ': ['id', '店舗', '種類', 'タイトル', '内容', '日時'],
@@ -41,6 +41,13 @@ var Core = (function () {
   function num(v) { var n = Number(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? 0 : n; }
   function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max || 200); }
   function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
+  // Googleドライブの共有URLを、ページに表示できる画像のURLに直す（空なら空。ドライブ以外は受け付けない）
+  function driveImage(v) {
+    var s = str(v, 400); if (!s) return '';
+    var m = /^https:\/\/(?:drive|docs)\.google\.com\/.*?(?:\/d\/|[?&]id=)([\w-]{20,})/.exec(s);
+    if (!m) err('画像は、Googleドライブの共有URLを入れてください。');
+    return 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1000';
+  }
   function json(s, d) { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } }
   // 管理者の「LINEuid」列：スプシで直せるように「ogaki:xxxx,inazawa:yyyy」の形で持つ（以前の {"ogaki":"xxxx"} も読める）
   function lineMap(ad) {
@@ -101,13 +108,14 @@ var Core = (function () {
     var got = db.all('クーポン').filter(function (c) { return c['企画ID'] === g.id; });
     var mine = got.filter(function (c) { return c.uid === uid; })[0];
     if (mine) return { ok: false, already: true, msg: 'このクーポンは受け取り済みです。', name: g['クーポン名'], amount: num(g['割引額']) };
+    var months = Math.floor(num(g['有効月数'])), exp = months > 0 ? addMonths(today, months) : g['有効期限'];
     if (g['状態'] !== '配布中') return { ok: false, msg: 'このクーポンの配布は終わりました。' };
     if (g['受取期限'] && g['受取期限'] < today) return { ok: false, msg: 'このクーポンは受け取りの期限をすぎています。' };
-    if (g['有効期限'] && g['有効期限'] < today) return { ok: false, msg: 'このクーポンは有効期限をすぎています。' };
+    if (exp && exp < today) return { ok: false, msg: 'このクーポンは有効期限をすぎています。' };
     if (num(g['上限数']) > 0 && got.length >= num(g['上限数'])) return { ok: false, msg: 'このクーポンは配布数に達しました。' };
-    db.add('クーポン', { id: env.id('C'), '店舗': store.id, uid: uid, 'クーポン名': g['クーポン名'], '割引額': g['割引額'], '有効期限': g['有効期限'],
-      '状態': '未使用', '使用日時': '', '使用者': '', '受付ID': '', '発行日時': env.now(), '企画ID': g.id });
-    return { ok: true, name: g['クーポン名'], amount: num(g['割引額']), expires: g['有効期限'] };
+    db.add('クーポン', { id: env.id('C'), '店舗': store.id, uid: uid, 'クーポン名': g['クーポン名'], '割引額': g['割引額'], '有効期限': exp,
+      '状態': '未使用', '使用日時': '', '使用者': '', '受付ID': '', '発行日時': env.now(), '企画ID': g.id, '画像': g['画像'] || '' });
+    return { ok: true, name: g['クーポン名'], amount: num(g['割引額']), expires: exp, image: g['画像'] || '' };
   }
 
   /* ---------- お客様 ---------- */
@@ -116,7 +124,7 @@ var Core = (function () {
       wishTime: o['希望時間帯'], memo: o['メモ'], status: CUST_ST[o['状態']] || o['状態'], date: o['作業日'], time: o['作業時間'],
       coupon: o['使用クーポン'], discount: num(o['割引額']), at: o['受付日時'] };
   }
-  function custCoupon(c) { return { id: c.id, name: c['クーポン名'], amount: num(c['割引額']), expires: c['有効期限'], status: c['状態'], usedAt: c['使用日時'] }; }
+  function custCoupon(c) { return { id: c.id, name: c['クーポン名'], amount: num(c['割引額']), expires: c['有効期限'], status: c['状態'], usedAt: c['使用日時'], image: c['画像'] || '' }; }
 
   function customer(req, env) {
     var db = env.db, a = req.action, store = getStore(db, req.store), uid = str(req.uid, 80);
@@ -376,14 +384,21 @@ var Core = (function () {
     }
     if (a === 'adminGiftCreate') { // URLで配るクーポンを作る（受け取った人のuidに結びつく）
       var s9 = str(req.store, 40); if (!can(s9)) err('この店舗は見られません。');
-      var gt = str(req.title, 60), ga = num(req.amount), ge = str(req.expires, 10), gu = str(req.claimUntil, 10);
+      var gt = str(req.title, 60), ga = num(req.amount), ge = str(req.expires, 10), gu = str(req.claimUntil, 10), gmo = Math.floor(num(req.months)), gimg = driveImage(req.image);
       if (!gt) err('クーポン名を入れてください。');
       if (ga <= 0) err('割引額を入れてください。');
       if ((ge && !isYmd(ge)) || (gu && !isYmd(gu))) err('日付をご確認ください。');
       var gid = env.id('G') + env.id('').slice(-6); // 当てずっぽうで開けない長さにする
       db.add('クーポン企画', { id: gid, '店舗': s9, 'クーポン名': gt, '割引額': String(ga), '有効期限': ge, '受取期限': gu,
-        '上限数': num(req.limit) > 0 ? String(Math.floor(num(req.limit))) : '', '案内文': str(req.message, 500), '状態': '配布中', '作成日時': now });
+        '上限数': num(req.limit) > 0 ? String(Math.floor(num(req.limit))) : '', '案内文': str(req.message, 500), '状態': '配布中', '作成日時': now, '有効月数': gmo > 0 ? String(Math.min(60, gmo)) : '', '画像': gimg });
       return { id: gid };
+    }
+    if (a === 'adminGiftSet') { // 配っているクーポンの画像・案内文をあとから変える（すでに受け取った人のクーポンの画像も合わせる）
+      var g2 = one(db, 'クーポン企画', str(req.id, 60)); if (!g2 || !can(g2['店舗'])) err('クーポンが見つかりません。');
+      var img2 = driveImage(req.image);
+      db.set('クーポン企画', g2.id, { '画像': img2, '案内文': str(req.message, 500) });
+      db.all('クーポン').filter(function (c) { return c['企画ID'] === g2.id && (c['画像'] || '') !== img2; }).forEach(function (c) { db.set('クーポン', c.id, { '画像': img2 }); });
+      return {};
     }
     if (a === 'adminGiftToggle') {
       var g1 = one(db, 'クーポン企画', str(req.id, 60)); if (!g1 || !can(g1['店舗'])) err('クーポンが見つかりません。');
@@ -579,7 +594,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v16';
+var VERSION = 'osouji-uketsuke v17';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {

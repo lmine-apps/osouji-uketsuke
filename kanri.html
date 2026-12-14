@@ -14,7 +14,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -64,7 +64,7 @@
       <div class="lead">この画面とメニュータブで、オーナー様ご自身で内容を変えられます。保存すると、お客様の画面にすぐ反映されます（いま見ている店舗の設定です）。</div>
       <div class="card manualcard">
         <div><b>📘 使い方マニュアル</b><div class="note">1分ほどの動画2本と、手順のまとめ</div></div>
-        <a class="btn primary sm" href="manual.html?v=31" target="_blank" rel="noopener">ひらく</a>
+        <a class="btn primary sm" href="manual.html?v=32" target="_blank" rel="noopener">ひらく</a>
       </div>
       <div class="card">
         <h2>友だち追加URL</h2>
@@ -117,9 +117,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=31"></script>
-<script src="core.js?v=31"></script>
-<script src="common.js?v=31"></script>
+<script src="config.js?v=32"></script>
+<script src="core.js?v=32"></script>
+<script src="common.js?v=32"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -267,7 +267,7 @@
   }
   function giftUrls(g) {
     var base = new URL(g['店舗'] + '/', location.href.split('?')[0]).href;
-    return { line: base + '?uid=[[uid]]&gift=' + g.id, direct: base + '?gift=' + g.id };
+    return { line: base + '?uid=[[uid]]&gift=' + g.id + '&name=%%snsname%%', direct: base + '?gift=' + g.id }; // 友だち名は最後に付ける（LINEが日本語の手前でリンクを切っても、uid と gift は残る）
   }
   function giftTexts(g) {
     var u = giftUrls(g), sn = (D.stores.filter(function (x) { return x.id === g['店舗']; })[0] || {}).name || '';
@@ -281,15 +281,20 @@
   function renderGifts() {
     $('#giftForm').innerHTML = '<label class="f">クーポン名</label><input type="text" class="gt" placeholder="例 年末大掃除 1,000円引き">' +
       '<div class="grid2"><div><label class="f">割引額（円）</label><input type="number" class="ga" inputmode="numeric"></div><div><label class="f">配る人数の上限</label><input type="number" class="gl" inputmode="numeric" placeholder="空＝上限なし"></div>' +
-      '<div><label class="f">クーポンの有効期限</label><input type="date" class="ge"></div><div><label class="f">受け取れる期限</label><input type="date" class="gu"></div></div>' +
+      '<div><label class="f">クーポンの有効期限</label><input type="date" class="ge"></div><div><label class="f">受け取れる期限</label><input type="date" class="gu"></div>' +
+      '<div><label class="f">受け取ってから◯か月有効</label><input type="number" class="gmo" inputmode="numeric" placeholder="例 6（入れると上の有効期限より優先）"></div></div>' +
+      '<label class="f">クーポンの画像（任意）</label><input type="url" class="gi" placeholder="Googleドライブの共有URLを貼る"><p class="note">ドライブで画像を「リンクを知っている全員」に共有して、そのURLを貼ってください。</p>' +
       '<label class="f">LINEで送るメッセージ</label><textarea class="gm" placeholder="例 いつもありがとうございます。年末の大掃除に使えるクーポンをお届けします。"></textarea>' +
       '<div class="row"><button class="btn orange" data-a="giftCreate">クーポンを作ってURLを出す</button></div>';
     $('#gifts').innerHTML = D.gifts.length ? D.gifts.map(function (g) {
       var u = giftUrls(g), on = g['状態'] === '配布中';
       return '<div class="gift' + (on ? '' : ' off') + '" data-g="' + esc(g.id) + '" style="padding:12px 0;border-bottom:1px solid var(--line)">' +
         '<div class="ohead"><b>' + esc(g['クーポン名']) + '　' + yen(g['割引額']) + ' 引き</b><span class="badge ' + (on ? 'fix' : 'cancel') + '">' + esc(g['状態']) + '</span></div>' +
-        '<div class="note">受け取り ' + g.count + '名' + (g['上限数'] ? '／上限 ' + esc(g['上限数']) + '名' : '') + '　有効期限：' + (g['有効期限'] ? esc(jdate(g['有効期限'])) : 'なし') + '　受け取り期限：' + (g['受取期限'] ? esc(jdate(g['受取期限'])) : 'なし') + '</div>' +
-        '<div class="cat">① LINEで配信する（作業者へ送ってください）</div><p class="note">このURLを作業者に送ると、LINEの配信メッセージに入れてもらえます。ひらいたお客様に自動で結びつきます。</p>' +
+        '<div class="note">受け取り ' + g.count + '名' + (g['上限数'] ? '／上限 ' + esc(g['上限数']) + '名' : '') + '　有効期限：' + (g['有効月数'] ? '受け取ってから' + esc(g['有効月数']) + 'か月' : (g['有効期限'] ? esc(jdate(g['有効期限'])) : 'なし')) + '　受け取り期限：' + (g['受取期限'] ? esc(jdate(g['受取期限'])) : 'なし') + '</div>' +
+        (g['画像'] ? '<img class="cimg" src="' + esc(g['画像']) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<p class=&quot;note&quot;>画像を表示できません。ドライブの共有が「リンクを知っている全員」になっているかご確認ください。</p>\'">' : '') +
+        '<details class="gedit"><summary>画像・メッセージを変える</summary><label class="f">クーポンの画像</label><input type="url" class="gi2" value="' + esc(g['画像'] || '') + '" placeholder="Googleドライブの共有URLを貼る（空にすると画像なし）">' +
+        '<label class="f">LINEで送るメッセージ</label><textarea class="gm2">' + esc(g['案内文'] || '') + '</textarea><div class="row"><button class="btn primary sm" data-a="giftSave">保存する</button></div></details>' +
+        '<div class="cat">① LINEで配信する（作業者へ送ってください）</div><p class="note">このURLを作業者に送ると、LINEの配信メッセージや独自ページに入れてもらえます。ひらいたお客様に自動で結びつき、受け取ったあとそのまま申込へ進めます。</p>' +
         '<div class="urlbox">' + esc(u.line) + '</div><div class="row"><button class="btn primary" data-a="cpWorker">作業者へ送る文面をコピー</button><button class="btn ghost" data-a="cpLine">URLだけコピー</button></div>' +
         '<div class="cat">② 友だちに直接送って贈る</div><p class="note">トークでそのまま送れます。相手が受付アプリを一度ひらいたことがあれば、その場で届きます。</p>' +
         '<div class="urlbox">' + esc(u.direct) + '</div><div class="row"><button class="btn primary" data-a="cpFriend">メッセージ＋URLをコピー</button>' + (navigator.share ? '<button class="btn ghost" data-a="share">共有する</button>' : '') + '</div>' +
@@ -301,7 +306,7 @@
     if (a === 'giftCreate') {
       var f = $('#giftForm');
       try {
-        await call('adminGiftCreate', { store: store, title: $('.gt', f).value, amount: $('.ga', f).value, limit: $('.gl', f).value, expires: $('.ge', f).value, claimUntil: $('.gu', f).value, message: $('.gm', f).value });
+        await call('adminGiftCreate', { store: store, title: $('.gt', f).value, amount: $('.ga', f).value, limit: $('.gl', f).value, expires: $('.ge', f).value, claimUntil: $('.gu', f).value, months: $('.gmo', f).value, image: $('.gi', f).value, message: $('.gm', f).value });
         await load(); toast('クーポンを作りました。下のURLを送ってください。');
         $('#gifts').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (err) { toast(err.message, 'err'); }
@@ -315,6 +320,7 @@
     if (a === 'cpFriend') copy(t.friend, 'コピーしました。LINEのトークに貼って送ってください。');
     if (a === 'share') navigator.share({ text: t.friend }).catch(function () {});
     if (a === 'giftToggle') act('adminGiftToggle', { id: g.id }, '変更しました。');
+    if (a === 'giftSave') act('adminGiftSet', { id: g.id, image: $('.gi2', box).value, message: $('.gm2', box).value }, '保存しました。');
   });
 
   /* ---------- メニューの編集 ---------- */
