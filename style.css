@@ -270,5 +270,8 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .topbtns { display: flex; gap: 6px; align-items: center; flex: none; }
 .topbtns a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
-.manuals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.manuals video { width: 100%; aspect-ratio: 9 / 16; border-radius: 10px; background: #e5f4f9; display: block; }
+.manualcard { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.manualcard a.btn { text-decoration: none; display: inline-flex; align-items: center; flex: none; }
+.mvideo { width: 100%; max-width: 320px; aspect-ratio: 9 / 16; border-radius: 12px; background: #e5f4f9; display: block; margin: 8px auto 12px; }
+.msteps { margin: 0; padding-left: 1.3em; }
+.msteps li { margin: 4px 0; }
