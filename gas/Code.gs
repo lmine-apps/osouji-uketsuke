@@ -4,7 +4,7 @@
  *
  * スクリプトプロパティ（URLや鍵はここだけに置く。コードやシートには書かない）
  *   BEACON_<店舗ID>_<種類>   例: BEACON_INAZAWA_RECEIVED = https://autosns.jp/api/call-beacon/xxxx/
- *     お客様向けの種類: RECEIVED(受付完了) CONFIRMED(日程確定) CANCELED(キャンセル) DONE(作業完了のお礼)
+ *     お客様向けの種類: RECEIVED(受付完了) CANCELED(キャンセル) DONE(作業完了のお礼)
  *                       COUPON(クーポンが届いた) REMIND(メニューごとの○か月後のリマインド)
  *                       ※ DONE は作業終了の5分後、FOLLOWUP(その後いかがですか) は作業終了の1か月後に送る
  *     管理者向けの種類: ADMIN_NEW ADMIN_CANCEL ADMIN_CONFIRM ADMIN_COUPON ADMIN_REMIND

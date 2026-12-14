@@ -291,7 +291,7 @@ var Core = (function () {
       if (!isYmd(d)) err('作業日を選んでください。');
       if (o1['状態'] === ST.DONE || o1['状態'] === ST.CANCEL || o1['状態'] === ST.LOST) err('この受付は日程を変えられません。');
       db.set('受付', o1.id, { '状態': ST.FIX, '作業日': d, '作業時間': str(req.time, 20) });
-      env.customer(o1['店舗'], o1.uid, 'confirmed');
+      // 日程確定のLINEは送らない（オーナーが別の方法で日程を管理していて、ここを押すとは限らないため。お客様の画面には作業日が出る）
       return {};
     }
     if (a === 'adminFinish') { // 作業終了 → リマインドのカウント開始
