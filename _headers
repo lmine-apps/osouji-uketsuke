@@ -1,0 +1,3 @@
+# Cloudflare Pages 用。受付アプリはLINEから開くものなので、検索には出さない（仮URLの pages.dev も同じ）
+/*
+  X-Robots-Tag: noindex
