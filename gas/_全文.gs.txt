@@ -393,10 +393,18 @@ var Core = (function () {
         '上限数': num(req.limit) > 0 ? String(Math.floor(num(req.limit))) : '', '案内文': str(req.message, 500), '状態': '配布中', '作成日時': now, '有効月数': gmo > 0 ? String(Math.min(60, gmo)) : '', '画像': gimg });
       return { id: gid };
     }
-    if (a === 'adminGiftSet') { // 配っているクーポンの画像・案内文をあとから変える（すでに受け取った人のクーポンの画像も合わせる）
+    if (a === 'adminGiftSet') { // 配っているクーポンをあとから変える（URLはそのまま）。名前・金額・期限は、これから受け取る人の分に効く。画像だけは受け取り済みの分にも合わせる
       var g2 = one(db, 'クーポン企画', str(req.id, 60)); if (!g2 || !can(g2['店舗'])) err('クーポンが見つかりません。');
-      var img2 = driveImage(req.image);
-      db.set('クーポン企画', g2.id, { '画像': img2, '案内文': str(req.message, 500) });
+      var img2 = driveImage(req.image), p2 = { '画像': img2, '案内文': str(req.message, 500) };
+      if (req.title != null) { // 名前・金額・期限も送られてきたとき
+        var t2 = str(req.title, 60), a2 = num(req.amount), e2 = str(req.expires, 10), u2 = str(req.claimUntil, 10), m2 = Math.floor(num(req.months));
+        if (!t2) err('クーポン名を入れてください。');
+        if (a2 <= 0) err('割引額を入れてください。');
+        if ((e2 && !isYmd(e2)) || (u2 && !isYmd(u2))) err('日付をご確認ください。');
+        p2['クーポン名'] = t2; p2['割引額'] = String(a2); p2['有効期限'] = e2; p2['受取期限'] = u2;
+        p2['有効月数'] = m2 > 0 ? String(Math.min(60, m2)) : ''; p2['上限数'] = num(req.limit) > 0 ? String(Math.floor(num(req.limit))) : '';
+      }
+      db.set('クーポン企画', g2.id, p2);
       db.all('クーポン').filter(function (c) { return c['企画ID'] === g2.id && (c['画像'] || '') !== img2; }).forEach(function (c) { db.set('クーポン', c.id, { '画像': img2 }); });
       return {};
     }
@@ -594,7 +602,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v17';
+var VERSION = 'osouji-uketsuke v18';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
