@@ -16,7 +16,7 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v15';
+var VERSION = 'osouji-uketsuke v16';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
