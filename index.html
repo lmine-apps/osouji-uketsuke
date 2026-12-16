@@ -10,7 +10,7 @@
 <title>専用受付ページ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -113,9 +113,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=32"></script>
-<script src="core.js?v=32"></script>
-<script src="common.js?v=32"></script>
+<script src="config.js?v=35"></script>
+<script src="core.js?v=35"></script>
+<script src="common.js?v=35"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -147,8 +147,7 @@
     e.preventDefault();
     var btn = $('#inqSubmit'); btn.disabled = true; btn.textContent = '送信しています…';
     try {
-      await api('inquiry', Object.assign({ text: $('#inqText').value, name: $('#inqName').value, tel: $('#inqTel').value }, base));
-      await reload(); $('#inqText').value = '';
+      await send('inquiry', { text: $('#inqText').value, name: $('#inqName').value, tel: $('#inqTel').value }); $('#inqText').value = '';
       show('my');
       await ask('お問い合わせを送信しました', '<p>追って担当者からご連絡をさせていただきます。</p>', 'とじる', false, true);
     } catch (err) { toast(err.message, 'err'); }
@@ -237,13 +236,12 @@
     e.preventDefault();
     var btn = $('#submit'); btn.disabled = true; btn.textContent = '送信しています…';
     try {
-      await api('order', Object.assign({
+      await send('order', {
         items: picked(),
         wishDays: $('#noDay').checked ? ['特にない'] : [].map.call(document.querySelectorAll('#days input:checked'), function (i) { return i.value; }),
         workAddr: $('#workAddr').value, parking: ($('#parking input:checked') || {}).value || '', wishTime: $('#wishTime').value,
         name: $('#name').value, tel: $('#tel').value, addr: $('#addr').value, memo: $('#memo').value
-      }, base));
-      await reload();
+      });
       $('#form').reset(); renderForm(); $('#total').textContent = '¥0';
       show('my');
       await ask('仮予約を送信しました', '<p>追って担当者から、日時や内容確認のご連絡をさせていただきます。</p>', 'とじる', false, true);
@@ -306,13 +304,11 @@
         var ok = await ask('クーポンを使いますか？', '<p><b>' + esc(b.dataset.n) + '</b>（' + yen(b.dataset.a) + ' 引き）</p><p style="margin-top:8px;color:var(--red);font-weight:700">スタッフの前で押してください。<br>一度使うと元に戻せません。</p>', '使う', true);
         if (!ok) return;
         b.disabled = true;
-        await api('useCoupon', Object.assign({ couponId: b.dataset.use, orderId: b.dataset.o }, base));
-        await reload(); toast('クーポンを使いました。スタッフに画面をお見せください。');
+        await send('useCoupon', { couponId: b.dataset.use, orderId: b.dataset.o }); toast('クーポンを使いました。スタッフに画面をお見せください。');
       } else if (b.dataset.cancel) {
         if (!await ask('キャンセルしますか？', '<p>このお申込みを取り消します。</p>', 'キャンセルする', true)) return;
         b.disabled = true;
-        await api('cancel', Object.assign({ orderId: b.dataset.cancel }, base));
-        await reload(); toast('キャンセルしました。');
+        await send('cancel', { orderId: b.dataset.cancel }); toast('キャンセルしました。');
       }
     } catch (err) { toast(err.message, 'err'); b.disabled = false; }
   });
@@ -322,6 +318,11 @@
   function readCache() { try { var c = JSON.parse(localStorage.getItem(cacheKey)); return c && c.store && c.menus ? c : null; } catch (e) { return null; } }
   function saveCache() { try { var c = Object.assign({}, D); delete c.gift; localStorage.setItem(cacheKey, JSON.stringify(c)); } catch (e) {} }
   function formSig(d) { return JSON.stringify([d.menus, d.parking, d.me]); }
+  // 操作と読み直しを1回の通信で済ませる
+  async function send(action, data) {
+    var r = await api(action, Object.assign({ also: 'init' }, data, base));
+    D = r.also; saveCache(); apply(); return r.result;
+  }
   async function reload() {
     D = await api('init', Object.assign({ name: q.get('name') || '', gift: gift }, base));
     saveCache();

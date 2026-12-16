@@ -40,7 +40,12 @@ async function api(action, data) {
 }
 async function api_(action, data) {
   var req = Object.assign({ action: action }, data || {});
-  if (!APP_CONFIG.GAS_URL) return Mock.call(req);
+  if (!APP_CONFIG.GAS_URL) { // 試作モードでも本番と同じ形（操作＋読み直し）で返す
+    if (!req.also) return Mock.call(req);
+    var one = Object.assign({}, req), two = Object.assign({}, req, { action: req.also });
+    delete one.also; delete two.also; delete two.gift; if (req.alsoStore) two.store = req.alsoStore;
+    var res = await Mock.call(one); return { result: res, also: await Mock.call(two) };
+  }
   // text/plain で送る（GASは事前確認の通信に答えられないため）
   var r = await fetch(APP_CONFIG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) });
   var j = await r.json();

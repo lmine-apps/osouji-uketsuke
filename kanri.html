@@ -14,7 +14,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -117,9 +117,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=34"></script>
-<script src="core.js?v=34"></script>
-<script src="common.js?v=34"></script>
+<script src="config.js?v=35"></script>
+<script src="core.js?v=35"></script>
+<script src="common.js?v=35"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -133,9 +133,17 @@
   function liveCoupons(uid) { return D.coupons.filter(function (c) { return c.uid === uid && c['状態'] === '未使用' && (!c['有効期限'] || c['有効期限'] >= D.today); }); }
 
   /* ---------- 読み込み ---------- */
-  async function load() {
-    D = await call('adminData', { store: store });
-    store = D.store; try { localStorage.setItem('osouji_admin_store', store); } catch (e) {}
+  // 前回の内容をこの端末に覚えておき、次に開いたときはまずそれを出す（ログアウトで消す）
+  var DKEY = 'osouji_admin_data';
+  function readCache() { try { var c = JSON.parse(localStorage.getItem(DKEY)); return c && c.store && c.stores && c.orders ? c : null; } catch (e) { return null; } }
+  async function load() { D = await call('adminData', { store: store }); show(); }
+  // 操作と読み直しを1回の通信で済ませる
+  async function callThen(action, data) {
+    var r = await call(action, Object.assign({}, data, { also: 'adminData', alsoStore: store }));
+    D = r.also; show(); return r.result;
+  }
+  function show() {
+    store = D.store; try { localStorage.setItem('osouji_admin_store', store); localStorage.setItem(DKEY, JSON.stringify(D)); } catch (e) {}
     $('#stores').innerHTML = D.stores.map(function (s) { return '<button data-s="' + esc(s.id) + '" class="' + (s.id === store ? 'on' : '') + '">' + esc(s.name.replace('おそうじ本舗', '').trim()) + '</button>'; }).join('');
     // スプレッドシートを開くボタン（いま見ている店舗の受付シートが開く。Googleにログインしていて、共有されている人だけ見られる）
     var sl = $('#sheetLink'), su = /^https:\/\/docs\.google\.com\//.test(D.sheetUrl || '') ? D.sheetUrl : '';
@@ -143,7 +151,7 @@
     renderNews(); renderOrders(); renderCustomers(); renderCoupons(); renderMenus(); renderSettings();
   }
   async function act(action, data, okMsg) {
-    try { await call(action, data); await load(); if (okMsg) toast(okMsg); return true; }
+    try { await callThen(action, data); if (okMsg) toast(okMsg); return true; }
     catch (err) { toast(err.message, 'err'); return false; }
   }
 
@@ -243,7 +251,7 @@
     var b = e.target.closest('button[data-a=issue]'); if (!b) return;
     var box = b.closest('[data-issue]'), uid = box.dataset.issue;
     if (!uid) return; // まとめて配るときは「URLで配るクーポン」を使う（全員への一括発行はやめた）
-    try { var r = await call('adminIssueCoupon', { store: store, uid: uid, title: $('.ct', box).value, amount: $('.ca', box).value, expires: $('.ce', box).value }); await load(); toast(r.count + '名に発行しました。'); }
+    try { var r = await callThen('adminIssueCoupon', { store: store, uid: uid, title: $('.ct', box).value, amount: $('.ca', box).value, expires: $('.ce', box).value }); toast(r.count + '名に発行しました。'); }
     catch (err) { toast(err.message, 'err'); }
   }
 
@@ -311,8 +319,8 @@
     if (a === 'giftCreate') {
       var f = $('#giftForm');
       try {
-        await call('adminGiftCreate', { store: store, title: $('.gt', f).value, amount: $('.ga', f).value, limit: $('.gl', f).value, expires: $('.ge', f).value, claimUntil: $('.gu', f).value, months: $('.gmo', f).value, image: $('.gi', f).value, message: $('.gm', f).value });
-        await load(); toast('クーポンを作りました。下のURLを送ってください。');
+        await callThen('adminGiftCreate', { store: store, title: $('.gt', f).value, amount: $('.ga', f).value, limit: $('.gl', f).value, expires: $('.ge', f).value, claimUntil: $('.gu', f).value, months: $('.gmo', f).value, image: $('.gi', f).value, message: $('.gm', f).value });
+        toast('クーポンを作りました。下のURLを送ってください。');
         $('#gifts').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (err) { toast(err.message, 'err'); }
       return;
@@ -471,7 +479,7 @@
       if (!firebase.apps.length) firebase.initializeApp(APP_CONFIG.FIREBASE);
       var reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
       var token = await firebase.messaging().getToken({ vapidKey: APP_CONFIG.VAPID_KEY, serviceWorkerRegistration: reg });
-      await call('adminPushToken', { token: token }); await load(); toast('この端末を登録しました。');
+      await callThen('adminPushToken', { token: token }); toast('この端末を登録しました。');
     } catch (err) { toast(err.message, 'err'); }
   }
 
@@ -512,7 +520,7 @@
   });
   $('#stores').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && b.dataset.s !== store) { store = b.dataset.s; openCust = ''; load().catch(function (err) { toast(err.message, 'err'); }); } });
   $('#refresh').onclick = function () { load().then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); }); };
-  $('#logout').onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+  $('#logout').onclick = function () { try { localStorage.removeItem(KEY); localStorage.removeItem(DKEY); } catch (e) {} location.reload(); };
   setInterval(function () { if (D && document.visibilityState === 'visible' && !document.querySelector('.modal') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) load().catch(function () {}); }, 60000);
 
   async function enter() {
@@ -526,7 +534,16 @@
   }
   $('#loginBtn').onclick = async function () { key = $('#pass').value.trim(); try { await enter(); } catch (err) { toast(err.message, 'err'); } };
   $('#pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#loginBtn').click(); });
-  (async function () { if (key) { try { return await enter(); } catch (e) { key = ''; } } $('#login').classList.remove('hidden'); })();
+  (async function () {
+    if (key) {
+      var c = readCache();
+      if (c) { // 前回の内容ですぐ開き、裏で新しい内容に差し替える
+        if (!q.get('store') || q.get('store') === c.store) { D = c; show(); $('#app').classList.remove('hidden'); if (q.get('tab') === 'news') showTab('news'); }
+      }
+      try { return await enter(); } catch (e) { key = ''; D = null; try { localStorage.removeItem(DKEY); } catch (x) {} $('#app').classList.add('hidden'); }
+    }
+    $('#login').classList.remove('hidden');
+  })();
 })();
 </script>
 </body>

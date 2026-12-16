@@ -602,7 +602,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v18';
+var VERSION = 'osouji-uketsuke v19';
 function doGet() { return out_({ ok: true, data: VERSION }); }
 
 function doPost(e) {
@@ -613,6 +613,12 @@ function doPost(e) {
     // お客様の操作は、その店舗のシートだけ読めば足りる（管理の操作は全店舗を読む）
     var env = makeEnv_(/^admin/.test(String(req.action || '')) ? '' : String(req.store || ''));
     var data = Core.handle(req, env);
+    // 操作のあとの「読み直し」を同じ通信で返す（通信が1回で済み、シートも読み直さない）
+    if (req.also === 'init' || req.also === 'adminData') {
+      var r2 = {}; Object.keys(req).forEach(function (k) { r2[k] = req[k]; });
+      r2.action = req.also; delete r2.also; delete r2.gift; if (req.alsoStore) r2.store = String(req.alsoStore);
+      data = { result: data, also: Core.handle(r2, env) };
+    }
     SpreadsheetApp.flush();
     lock.releaseLock();
     env.flushNotices(); // 通知はシートの書き込みが終わってから
