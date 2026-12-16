@@ -16,8 +16,42 @@
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v19';
-function doGet() { return out_({ ok: true, data: VERSION }); }
+var VERSION = 'osouji-uketsuke v20';
+function doGet(e) {
+  if (e && e.parameter && e.parameter.check === 'read') return out_({ ok: true, data: checkRead_() });
+  return out_({ ok: true, data: VERSION });
+}
+// まとめ読みと、1枚ずつ読む従来の方法で、中身が同じかを照合する（返すのは枚数・行数・かかった時間だけ。中身は返さない）
+function checkRead_() {
+  var id = prop_('SHEET_ID'), t0 = Date.now(), pre = batchRead_(id), t1 = Date.now();
+  if (!pre) return { batch: false };
+  var diff = [], rows = 0, shs = SpreadsheetApp.openById(id).getSheets();
+  shs.forEach(function (sh) {
+    var a = trimGrid_(sh.getDataRange().getDisplayValues()), b = trimGrid_((pre[sh.getName()] || {}).v || []);
+    rows += a.length;
+    if (JSON.stringify(a) !== JSON.stringify(b)) diff.push(sh.getName());
+  });
+  return { batch: true, sheets: shs.length, rows: rows, diff: diff, batchMs: t1 - t0, oldMs: Date.now() - t1 };
+}
+function trimGrid_(v) { // 行末・末尾の空を落としてそろえる
+  var out = v.map(function (r) { r = r.map(function (c) { return c == null ? '' : String(c); }); while (r.length && r[r.length - 1] === '') r.pop(); return r; });
+  while (out.length && !out[out.length - 1].length) out.pop();
+  return out;
+}
+// 全シートの表示値を1回の通信でまとめて読む（Sheets サービスが無い・失敗したときは null ＝ 従来どおり1枚ずつ読む）
+function batchRead_(id) {
+  if (typeof Sheets === 'undefined') return null;
+  try {
+    var r = Sheets.Spreadsheets.get(id, { fields: 'sheets(properties(title,sheetId),data(rowData(values(formattedValue))))' }), out = {};
+    (r.sheets || []).forEach(function (s) {
+      var rows = ((s.data && s.data[0] && s.data[0].rowData) || []).map(function (rd) {
+        return (rd.values || []).map(function (c) { return c.formattedValue == null ? '' : String(c.formattedValue); });
+      });
+      out[s.properties.title] = { gid: s.properties.sheetId, v: rows };
+    });
+    return out;
+  } catch (err) { console.error('まとめ読みに失敗（1枚ずつ読みます）: ' + err); return null; }
+}
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -178,25 +212,37 @@ function ss_() {
 // 店舗・メニュー・オプション・管理者は共通で1枚。
 var SPLIT_ = ['顧客', '受付', 'クーポン', 'クーポン企画', 'リマインド', 'お知らせ', '友だち追加URL', '通知先'];
 function sheetDb_(scope) {
-  var ss = ss_(), cache = {}, stores = null, byName = null;
+  var sid = prop_('SHEET_ID'); if (!sid) throw new Error('スプレッドシートがまだありません。setup を実行してください。');
+  var pre = batchRead_(sid); // 全シートを1回でまとめて読む（読めなければ null）
+  var ssObj = null, cache = {}, stores = null, byName = null;
+  // スプシ本体は、書くとき・まとめ読みが使えないときにだけ開く（開くだけで時間がかかるため）
+  var ss = { get: function () { return ssObj || (ssObj = SpreadsheetApp.openById(sid)); } };
+  ['insertSheet', 'getNumSheets', 'deleteSheet', 'getSheets'].forEach(function (k) { ss[k] = function () { var o = ss.get(); return o[k].apply(o, arguments); }; });
   function sheet(name) { // シートの一覧は1回だけ取る
+    if (pre && !Object.prototype.hasOwnProperty.call(pre, name)) return null; // 無いと分かっているシートのために開かない
     if (!byName) { byName = {}; ss.getSheets().forEach(function (x) { byName[x.getName()] = x; }); }
     return byName[name] || null;
   }
-  function read(sh) {
-    var v = sh.getDataRange().getDisplayValues(); // 1回の呼び出しでまとめて読む
-    var p = { sh: sh, head: v[0].slice(), rows: [] };
+  function parse(v, getSh) {
+    var shObj = null, p = { head: (v[0] || []).slice(), rows: [] };
+    Object.defineProperty(p, 'sh', { get: function () { return shObj || (shObj = getSh()); } }); // シート本体は書くときにだけ取りにいく
     for (var i = 1; i < v.length; i++) {
-      if (!v[i][0]) continue;
-      var o = { _row: i + 1 }; p.head.forEach(function (h, c) { if (h) o[h] = v[i][c]; });
+      if (!v[i] || !v[i][0]) continue;
+      var o = { _row: i + 1 }; p.head.forEach(function (h, c) { if (h) o[h] = v[i][c] == null ? '' : v[i][c]; });
       Object.defineProperty(o, '_p', { value: p, enumerable: false }); // どのシートの行かを覚える（返す値には出さない）
       p.rows.push(o);
     }
     return p;
   }
+  function read(sh) { return parse(sh.getDataRange().getDisplayValues(), function () { return sh; }); } // 1枚を1回の呼び出しで読む
+  function readName(name) { // まとめ読みの中にあればそれを使う。無ければ1枚読む。シートが無ければ null
+    if (pre && pre[name] && pre[name].v) return parse(pre[name].v, function () { return sheet(name); });
+    var sh = sheet(name); return sh ? read(sh) : null;
+  }
   function makeTab(name, t) {
     var sh = ss.insertSheet(name, ss.getNumSheets()), head = Core.TABLES[t];
     if (byName) byName[name] = sh;
+    if (pre) pre[name] = { gid: sh.getSheetId(), v: null };
     sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), head.length)).setNumberFormat('@');
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#BBDCF9');
     sh.setFrozenRows(1);
@@ -218,8 +264,7 @@ function sheetDb_(scope) {
   function load(t) {
     if (cache[t]) return cache[t];
     if (SPLIT_.indexOf(t) < 0) {
-      var sh = sheet(t); if (!sh) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
-      var one = read(sh);
+      var one = readName(t); if (!one) throw new Error('シート「' + t + '」がありません。setup を実行してください。');
       return (cache[t] = { split: false, parts: { '': one }, rows: one.rows });
     }
     var parts = {}, list = storeList();
@@ -227,8 +272,8 @@ function sheetDb_(scope) {
     var only = scope && t !== 'クーポン企画' && list.some(function (s) { return s.id === scope; });
     if (only) list = list.filter(function (s) { return s.id === scope; });
     list.forEach(function (s) {
-      var name = s.label + '｜' + t, sh = sheet(name), made = !sh;
-      parts[s.id] = read(sh || makeTab(name, t));
+      var name = s.label + '｜' + t, got = readName(name), made = !got;
+      parts[s.id] = got || read(makeTab(name, t));
       if (made && t === '友だち追加URL') Core.linkSeed(s.id).forEach(function (r) { appendRow(parts[s.id], r); }); // 作るときに1回だけ最初の中身を入れる
     });
     var old = only ? null : sheet(t);
@@ -244,8 +289,9 @@ function sheetDb_(scope) {
   return {
     // 管理アプリの「スプシ」ボタンの行き先（その店舗の受付シートを直接ひらく）
     url: function (storeId) {
-      var s = storeList().filter(function (x) { return x.id === storeId; })[0], sh = s && sheet(s.label + '｜受付');
-      return 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit' + (sh ? '#gid=' + sh.getSheetId() : '');
+      var s = storeList().filter(function (x) { return x.id === storeId; })[0], nm = s && s.label + '｜受付', gid = null;
+      if (nm && pre && pre[nm]) gid = pre[nm].gid; else { var sh = nm && sheet(nm); if (sh) gid = sh.getSheetId(); }
+      return 'https://docs.google.com/spreadsheets/d/' + sid + '/edit' + (gid == null ? '' : '#gid=' + gid);
     },
     all: function (t) { return load(t).rows; },
     add: function (t, o) {
