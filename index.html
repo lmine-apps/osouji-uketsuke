@@ -10,7 +10,7 @@
 <title>専用受付ページ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -113,9 +113,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=37"></script>
-<script src="core.js?v=37"></script>
-<script src="common.js?v=37"></script>
+<script src="config.js?v=38"></script>
+<script src="core.js?v=38"></script>
+<script src="common.js?v=38"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -256,10 +256,10 @@
     var h = '<div class="card"><div class="ohead"><b>' + esc(o.menus) + '</b><span class="badge ' + stClass(o.status) + '">' + esc(o.status) + '</span></div><dl class="kv">';
     if (o.date) h += '<dt>作業日</dt><dd><b>' + esc(jdate(o.date)) + ' ' + esc(o.time || '') + '</b></dd>';
     else if (!inq) h += '<dt>ご希望</dt><dd>' + (!o.wishDays ? '曜日の指定なし' : o.wishDays === '特にない' ? '曜日は特にない' : esc(o.wishDays) + '曜') + '（' + esc(o.wishTime || '') + '）</dd>';
-    if (!inq) h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
+    if (!inq && !o.hide) h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
     if (o.memo) h += '<dt>' + (inq ? '内容' : 'ご要望') + '</dt><dd>' + esc(o.memo) + '</dd>';
     h += '</dl>';
-    if (!inq && o.status !== 'キャンセル') h += '<p class="note" style="margin-top:8px">※受付時の内容を表示しています。実際の内容・金額は、担当からのご案内が優先となります。</p>';
+    if (!inq && o.status !== 'キャンセル') h += '<p class="note" style="margin-top:8px">' + (o.hide ? '※内容・金額を改めて確認したい場合は、チャットまたはお電話でお問い合わせください。' : '※受付時の内容を表示しています。実際の内容・金額は、担当からのご案内が優先となります。') + '</p>';
     if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">' + (inq ? '担当者からのご連絡をお待ちください。' : '担当者から、日時や内容確認のご連絡をします。') + '</p>';
     if (o.status === '受付確定') h += '<p class="note" style="margin-top:8px">担当者とご相談した内容で承っています。ご不明な点はお電話ください。</p>';
     if (o.coupon) {
@@ -279,7 +279,7 @@
     var old = D.orders.filter(function (o) { return act.indexOf(o) < 0; });
     $('#myActive').innerHTML = act.length ? act.map(orderCard).join('') : '<div class="card"><div class="empty">いま受付中のお申込みはありません。</div><button class="btn primary big" id="goOrder">申し込む</button></div>';
     $('#myNext').innerHTML = D.nexts.length ? '<div class="card"><h2>次回のおすすめ時期</h2>' + D.nexts.map(function (n) { return '<dl class="kv"><dt>' + esc(jdate(n.date).replace(/\(.\)/, '')) + 'ごろ</dt><dd>' + esc(n.menu) + '</dd></dl>'; }).join('') + '<p class="note" style="margin-top:8px">時期が近づいたらLINEでお知らせします。</p></div>' : '';
-    $('#myHistory').innerHTML = old.length ? '<div class="card"><h2>これまでの履歴</h2>' + old.map(function (o) {
+    $('#myHistory').innerHTML = old.length ? '<div class="card"><h2>これまでの履歴</h2><p class="note" style="margin-bottom:6px">※ご予約いただいた際のメニューを表示しています。当日に変更があった場合、反映されていないことがあります。</p>' + old.map(function (o) {
       return '<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="ohead"><span>' + esc(jdate(o.date || o.at)) + '　' + esc(o.menus) + '</span><span class="badge ' + stClass(o.status) + '">' + esc(o.status) + '</span></div>' +
         (o.coupon ? '<div class="note">クーポン：' + esc(o.coupon) + '（' + yen(o.discount) + ' 引き）</div>' : '') + '</div>';
     }).join('') + '</div>' : '';

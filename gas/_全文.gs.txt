@@ -18,7 +18,7 @@ var Core = (function () {
     '顧客': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '初回日時', '最終アクセス'],
     '受付': ['id', '店舗', 'uid', 'LINE名', '氏名', '電話', '住所', '作業住所', '駐車場', 'メニュー', 'メニューID', '見積合計',
       '希望曜日', '希望時間帯', 'メモ', '状態', '作業日', '作業時間', '完了日時',
-      '使用クーポン', '割引額', '受付日時', '店メモ', '注文内容'], // 店メモ＝店側だけのメモ（お客様には見せない）／注文内容＝選んだメニュー・台数・オプション（「前回と同じ内容」用）
+      '使用クーポン', '割引額', '受付日時', '店メモ', '注文内容', '内容表示'], // 店メモ＝店側だけのメモ（お客様には見せない）／注文内容＝選んだメニュー・台数・オプション（「前回と同じ内容」用）
     'クーポン': ['id', '店舗', 'uid', 'クーポン名', '割引額', '有効期限', '状態', '使用日時', '使用者', '受付ID', '発行日時', '企画ID', '画像'],
     'クーポン企画': ['id', '店舗', 'クーポン名', '割引額', '有効期限', '受取期限', '上限数', '案内文', '状態', '作成日時', '有効月数', '画像'], // 有効月数＝受け取った日から◯か月（入っていれば有効期限より優先）／画像＝Googleドライブの画像
     'リマインド': ['id', '店舗', 'uid', '受付ID', 'メニュー名', '予定日', '状態', '送信日時', '種類'], // 種類: 空＝メニューごとのリマインド / followup＝作業1か月後の「その後いかがですか」
@@ -144,7 +144,9 @@ var Core = (function () {
 
   /* ---------- お客様 ---------- */
   function custOrder(o) {
-    return { id: o.id, menus: o['メニュー'], total: num(o['見積合計']), wishDays: o['希望曜日'],
+    // 内容表示が「×」の受付は、お客様の画面にメニューの詳細と金額を出さない（受付後に内容が変わったが、直していないとき用）
+    var hide = o['内容表示'] === '×' && !!o['メニューID'];
+    return { id: o.id, menus: hide ? 'お申込み（内容は担当よりご案内）' : o['メニュー'], total: hide ? 0 : num(o['見積合計']), hide: hide, wishDays: o['希望曜日'],
       wishTime: o['希望時間帯'], memo: o['メモ'], status: CUST_ST[o['状態']] || o['状態'], date: o['作業日'], time: o['作業時間'],
       coupon: o['使用クーポン'], discount: num(o['割引額']), at: o['受付日時'] };
   }
@@ -337,7 +339,9 @@ var Core = (function () {
       var o6 = getOrder(), to = str(req.to, 10), cur = o6['状態'];
       var ok = (to === 'called' && cur === ST.NEW) || (to === 'lost' && (cur === ST.NEW || cur === ST.CALLED)) || (to === 'new' && (cur === ST.CALLED || cur === ST.LOST));
       if (!ok) err('この受付は変えられません。画面を更新してからやり直してください。');
-      db.set('受付', o6.id, { '状態': to === 'called' ? ST.CALLED : to === 'lost' ? ST.LOST : ST.NEW });
+      var p6 = { '状態': to === 'called' ? ST.CALLED : to === 'lost' ? ST.LOST : ST.NEW };
+      if (to === 'called' && req.show != null) p6['内容表示'] = req.show ? '' : '×'; // 受注確定のときに、お客様の画面へ詳細・予定価格を出すかを決める
+      db.set('受付', o6.id, p6);
       return {};
     }
     if (a === 'adminOrderItems') { // 受付のあとでメニューを足す・消す・台数を変える。金額はいまの料金で計算し直す（お客様の画面も変わる。LINEは送らない）
@@ -347,6 +351,11 @@ var Core = (function () {
       var b8 = buildItems(all8, db.all('オプション'), req.items, today, false);
       db.set('受付', o8.id, { 'メニュー': b8.lines.join('、'), 'メニューID': b8.mids.join(','), '見積合計': String(b8.total), '注文内容': JSON.stringify(b8.picked) });
       return { total: b8.total };
+    }
+    if (a === 'adminShowDetail') { // お客様の画面に、メニューの詳細と予定価格を出す／出さない
+      var o9 = getOrder();
+      db.set('受付', o9.id, { '内容表示': req.show ? '' : '×' });
+      return {};
     }
     if (a === 'adminMemo') { // 店側だけのメモ。お客様には見えない
       var o7 = getOrder();
@@ -620,7 +629,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v21';
+var VERSION = 'osouji-uketsuke v22';
 function doGet(e) {
   if (e && e.parameter && e.parameter.check === 'read') return out_({ ok: true, data: checkRead_() });
   return out_({ ok: true, data: VERSION });

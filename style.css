@@ -292,3 +292,9 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 
 /* チャットを開くボタン */
 .btn.chat { background: #06c755; color: #fff; }
+
+/* 作業時間（時・分の選択）と、詳細・予定価格の表示切り替え */
+.tsel { display: flex; align-items: center; gap: 4px; }
+.tsel select { flex: 1; min-width: 0; }
+.tsel .tm { flex: 0 0 70px; }
+.showdet { margin-top: 10px; }
