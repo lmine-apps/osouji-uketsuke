@@ -118,6 +118,30 @@ var Core = (function () {
     return { ok: true, name: g['クーポン名'], amount: num(g['割引額']), expires: exp, image: g['画像'] || '' };
   }
 
+  // 選んだメニュー（items: [{ id, qty, opts, text }]）から、表示用の文・ID・合計を作る。金額はここで計算する
+  // needText: 自由入力のメニューで中身が空ならエラーにする（お客様の申込みのとき）
+  function buildItems(all, ops, items, today, needText) {
+    var lines = [], mids = [], picked = [], total = 0;
+    (Array.isArray(items) ? items : []).slice(0, 30).forEach(function (it) {
+      it = it || {};
+      var m = all.filter(function (x) { return x.id === String(it.id); })[0];
+      if (!m || mids.indexOf(m.id) >= 0) return;
+      var unit = m['単位'] || '', qty = unit ? Math.min(Math.max(Math.floor(num(it.qty)) || 1, 1), 20) : 1;
+      var want = (Array.isArray(it.opts) ? it.opts : []).map(String);
+      var po = ops.filter(function (o) { return o['メニューID'] === m.id && want.indexOf(o.id) >= 0; });
+      // オプションは台数ぶん掛ける
+      total += (priceOf(m, today) + po.reduce(function (s, o) { return s + num(o['料金']); }, 0)) * qty;
+      var free = m['自由入力'] === '○' ? str(it.text, 200) : '';
+      if (needText && m['自由入力'] === '○' && !free) err('「' + m['メニュー名'] + '」の内容をご入力ください。');
+      lines.push(m['メニュー名'] + (free ? '（' + free + '）' : '') + (unit ? ' ×' + qty + unit : '') + (po.length ? '［' + po.map(function (o) { return o['オプション名']; }).join('・') + '］' : ''));
+      mids.push(m.id);
+      var pk = { id: m.id, qty: qty, opts: po.map(function (o) { return o.id; }) }; if (free) pk.text = free;
+      picked.push(pk);
+    });
+    if (!lines.length) err('メニューを1つ以上お選びください。');
+    return { lines: lines, mids: mids, picked: picked, total: total };
+  }
+
   /* ---------- お客様 ---------- */
   function custOrder(o) {
     return { id: o.id, menus: o['メニュー'], total: num(o['見積合計']), wishDays: o['希望曜日'],
@@ -173,22 +197,8 @@ var Core = (function () {
 
     if (a === 'order') {
       // items: [{ id: メニューID, qty: 台数, opts: [オプションID] }]　金額はここで計算し直す（画面の数字は信用しない）
-      var all = menusOf(db, store.id), ops = optionsOf(db), lines = [], mids = [], picked = [], total = 0;
-      (Array.isArray(req.items) ? req.items : []).slice(0, 30).forEach(function (it) {
-        it = it || {};
-        var m = all.filter(function (x) { return x.id === String(it.id); })[0];
-        if (!m || mids.indexOf(m.id) >= 0) return;
-        var unit = m['単位'] || '', qty = unit ? Math.min(Math.max(Math.floor(num(it.qty)) || 1, 1), 20) : 1;
-        var want = (Array.isArray(it.opts) ? it.opts : []).map(String);
-        var po = ops.filter(function (o) { return o['メニューID'] === m.id && want.indexOf(o.id) >= 0; });
-        // オプションは台数ぶん掛ける
-        total += (priceOf(m, today) + po.reduce(function (s, o) { return s + num(o['料金']); }, 0)) * qty;
-        var free = m['自由入力'] === '○' ? str(it.text, 200) : '';
-        if (m['自由入力'] === '○' && !free) err('「' + m['メニュー名'] + '」の内容をご入力ください。');
-        lines.push(m['メニュー名'] + (free ? '（' + free + '）' : '') + (unit ? ' ×' + qty + unit : '') + (po.length ? '［' + po.map(function (o) { return o['オプション名']; }).join('・') + '］' : ''));
-        mids.push(m.id); picked.push({ id: m.id, qty: qty, opts: po.map(function (o) { return o.id; }) });
-      });
-      if (!lines.length) err('メニューを1つ以上お選びください。');
+      var built = buildItems(menusOf(db, store.id), optionsOf(db), req.items, today, true);
+      var lines = built.lines, mids = built.mids, picked = built.picked, total = built.total;
       var name = str(req.name, 60), tel = str(req.tel, 20), addr = str(req.addr, 200);
       if (!name) err('お名前をご入力ください。');
       if (!/^[\d\-+() ]{9,20}$/.test(tel)) err('電話番号をご確認ください。');
@@ -329,6 +339,14 @@ var Core = (function () {
       if (!ok) err('この受付は変えられません。画面を更新してからやり直してください。');
       db.set('受付', o6.id, { '状態': to === 'called' ? ST.CALLED : to === 'lost' ? ST.LOST : ST.NEW });
       return {};
+    }
+    if (a === 'adminOrderItems') { // 受付のあとでメニューを足す・消す・台数を変える。金額はいまの料金で計算し直す（お客様の画面も変わる。LINEは送らない）
+      var o8 = getOrder(), st8 = o8['状態'];
+      if (st8 !== ST.NEW && st8 !== ST.CALLED && st8 !== ST.FIX) err('この受付はメニューを変えられません。');
+      var all8 = db.all('メニュー').filter(function (m) { return !m['店舗'] || m['店舗'] === o8['店舗']; });
+      var b8 = buildItems(all8, db.all('オプション'), req.items, today, false);
+      db.set('受付', o8.id, { 'メニュー': b8.lines.join('、'), 'メニューID': b8.mids.join(','), '見積合計': String(b8.total), '注文内容': JSON.stringify(b8.picked) });
+      return { total: b8.total };
     }
     if (a === 'adminMemo') { // 店側だけのメモ。お客様には見えない
       var o7 = getOrder();
@@ -602,7 +620,7 @@ var Core = (function () {
 var TZ = 'Asia/Tokyo';
 
 /* ---------- 入口 ---------- */
-var VERSION = 'osouji-uketsuke v20';
+var VERSION = 'osouji-uketsuke v21';
 function doGet(e) {
   if (e && e.parameter && e.parameter.check === 'read') return out_({ ok: true, data: checkRead_() });
   return out_({ ok: true, data: VERSION });

@@ -10,7 +10,7 @@
 <title>専用受付ページ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=35">
+<link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（この端末の中だけで動いています。LINEやスプシには送られません）</div>
@@ -113,9 +113,9 @@
   <button data-v="coupon"><span class="ic">🎟</span>クーポン<span id="cBadge"></span></button>
 </nav>
 
-<script src="config.js?v=35"></script>
-<script src="core.js?v=35"></script>
-<script src="common.js?v=35"></script>
+<script src="config.js?v=36"></script>
+<script src="core.js?v=36"></script>
+<script src="common.js?v=36"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -259,6 +259,7 @@
     if (!inq) h += '<dt>目安の金額</dt><dd>' + (o.total ? yen(o.total) + '（税込）' : 'ご相談') + '</dd>';
     if (o.memo) h += '<dt>' + (inq ? '内容' : 'ご要望') + '</dt><dd>' + esc(o.memo) + '</dd>';
     h += '</dl>';
+    if (!inq && o.status !== 'キャンセル') h += '<p class="note" style="margin-top:8px">※受付時の内容を表示しています。実際の内容・金額は、担当からのご案内が優先となります。</p>';
     if (o.status === '仮受付') h += '<p class="note" style="margin-top:8px">' + (inq ? '担当者からのご連絡をお待ちください。' : '担当者から、日時や内容確認のご連絡をします。') + '</p>';
     if (o.status === '受付確定') h += '<p class="note" style="margin-top:8px">担当者とご相談した内容で承っています。ご不明な点はお電話ください。</p>';
     if (o.coupon) {

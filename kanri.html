@@ -14,7 +14,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=35">
+<link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -117,13 +117,13 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=35"></script>
-<script src="core.js?v=35"></script>
-<script src="common.js?v=35"></script>
+<script src="config.js?v=36"></script>
+<script src="core.js?v=36"></script>
+<script src="common.js?v=36"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
-  var KEY = 'osouji_admin_key', key = '', D = null, store = '', filter = 'open', openCust = '';
+  var KEY = 'osouji_admin_key', key = '', D = null, store = '', filter = 'open', openCust = '', OE = null; // OE: メニューを直している途中の受付 { id, items }
   try { key = localStorage.getItem(KEY) || ''; store = localStorage.getItem('osouji_admin_store') || ''; } catch (e) {}
   if (q.get('store')) store = q.get('store');
   if (mock) $('#mockbar').classList.remove('hidden');
@@ -173,6 +173,45 @@
   }
   function sdate(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(d || '')); if (!m) return ''; return (m[1] !== String(D.today).slice(0, 4) ? m[1].slice(2) + '/' : '') + (+m[2]) + '/' + (+m[3]); }
   function repBadge(past) { return past.length ? '<span class="badge rep">リピート ' + (past.length + 1) + '回目</span>' : '<span class="badge first">新規</span>'; }
+  /* 受付のあとでメニューを直す（追加・削除・台数・オプション）。金額はいまの料金で計算し直す */
+  function priceNow(m) { var c = m['キャンペーン料金'], camp = c !== '' && c != null && num0(c) < num0(m['料金']) && (!m['キャンペーン終了日'] || m['キャンペーン終了日'] >= D.today); return camp ? num0(c) : num0(m['料金']); }
+  function menuOf(id) { return D.menus.filter(function (m) { return m.id === id; })[0]; }
+  function itemsOf(o) {
+    var j = []; try { j = JSON.parse(o['注文内容'] || '[]'); } catch (e) {}
+    if (!Array.isArray(j) || !j.length) j = String(o['メニューID'] || '').split(',').filter(Boolean).map(function (id) { return { id: id, qty: 1, opts: [] }; });
+    return j.filter(function (it) { return menuOf(it.id); }).map(function (it) { return { id: it.id, qty: it.qty || 1, opts: (it.opts || []).slice(), text: it.text || '' }; });
+  }
+  function itemsTotal() {
+    return OE.items.reduce(function (s, it) { var m = menuOf(it.id); if (!m) return s;
+      var op = m.opts.filter(function (x) { return it.opts.indexOf(x.id) >= 0; }).reduce(function (a, x) { return a + num0(x['料金']); }, 0);
+      return s + (priceNow(m) + op) * (m['単位'] ? it.qty : 1); }, 0);
+  }
+  function itemEditor() {
+    var h = '<div class="oedit"><b>受注メニュー</b>';
+    h += OE.items.length ? OE.items.map(function (it, i) {
+      var m = menuOf(it.id), r = '<div class="oitem" data-i="' + i + '"><div class="ohead"><b>' + esc(m['メニュー名']) + '</b><span class="note">' + (priceNow(m) ? yen(priceNow(m)) : 'ご相談') + (m['単位'] ? '／' + esc(m['単位']) : '') + '</span></div>';
+      if (m['自由入力'] === '○') r += '<input type="text" class="otx" maxlength="200" placeholder="内容" value="' + esc(it.text) + '">';
+      r += m.opts.filter(function (x) { return x['公開'] !== '×' || it.opts.indexOf(x.id) >= 0; }).map(function (x) {
+        return '<label class="chk"><input type="checkbox" class="oo" value="' + esc(x.id) + '"' + (it.opts.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x['オプション名']) + '（+' + yen(x['料金']) + '）</label>'; }).join('');
+      r += '<div class="inline">' + (m['単位'] ? '<label class="oqty">数<input type="number" class="oq" min="1" max="20" inputmode="numeric" value="' + esc(it.qty) + '">' + esc(m['単位']) + '</label>' : '') + '<button class="btn ghost sm" data-a="oiDel">このメニューを削除</button></div>';
+      return r + '</div>';
+    }).join('') : '<p class="note">メニューがありません。下から追加してください。</p>';
+    var rest = D.menus.filter(function (m) { return !OE.items.some(function (it) { return it.id === m.id; }); });
+    h += '<div class="inline"><select class="oadd"><option value="">追加するメニューを選ぶ</option>' + rest.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m['メニュー名']) + (m['公開'] === '×' ? '（非公開）' : '') + '</option>'; }).join('') + '</select><button class="btn" data-a="oiAdd">追加</button></div>' +
+      '<p class="ototal">目安 <b>' + yen(itemsTotal()) + '</b> 税込</p>' +
+      '<div class="row"><button class="btn primary" data-a="oiSave">この内容で保存</button><button class="btn ghost" data-a="oiClose">やめる</button></div>' +
+      '<p class="note">金額は、いまのメニュー料金で計算し直します。お客様の画面の内容・金額も変わります（LINEは送りません）。</p></div>';
+    return h;
+  }
+  // 画面に入れた数・オプション・内容を、途中の控え（OE）へ写す
+  function syncItems(card) {
+    [].forEach.call(card.querySelectorAll('.oitem'), function (el) {
+      var it = OE.items[+el.dataset.i]; if (!it) return;
+      var q = $('.oq', el); if (q) it.qty = Math.min(Math.max(Math.floor(Number(q.value)) || 1, 1), 20);
+      var t = $('.otx', el); if (t) it.text = t.value;
+      it.opts = [].map.call(el.querySelectorAll('.oo:checked'), function (c) { return c.value; });
+    });
+  }
   function orderCard(o) {
     var s = o['状態'], cps = liveCoupons(o.uid), past = pastDone(o.uid, o.id);
     var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様 ' + repBadge(past) + '</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
@@ -189,6 +228,7 @@
       (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
       '<dt>注文日時</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
       '<div class="smemo"><label>店のメモ<small>（お客様には見えません）</small></label><div class="inline"><textarea class="sm" rows="2" maxlength="500" placeholder="例：12/18に電話済み。20日午後で調整中">' + esc(o['店メモ'] || '') + '</textarea><button class="btn" data-a="memo">メモを保存</button></div></div>';
+    if (s === '仮受付' || s === '受注確定' || s === '日程確定') h += OE && OE.id === o.id ? itemEditor() : '<div class="row tight"><button class="btn ghost sm" data-a="oiOpen">受注メニューを直す（追加・削除）</button></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
       h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '"><input type="text" class="t" list="timeList" autocomplete="off" placeholder="時間（選択・入力）" value="' + esc(o['作業時間']) + '"><button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
       if (s === '仮受付') h += '<p class="note">日時をアプリに入れない場合は、下の「受注確定」を押してください。</p>';
@@ -207,10 +247,16 @@
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') h += '<button class="btn ghost" data-a="cancel">キャンセル</button>';
     return h + '</div></div>';
   }
+  $('#orders').addEventListener('input', function (e) { var card = e.target.closest('.card'); if (!OE || !card || !e.target.closest('.oedit')) return; syncItems(card); $('.ototal b', card).textContent = yen(itemsTotal()); });
   $('#filters').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { filter = b.dataset.f; renderOrders(); } });
   $('#orders').addEventListener('click', async function (e) {
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var card = b.closest('.card'), id = card.dataset.o, a = b.dataset.a;
+    if (a === 'oiOpen') { var o0 = D.orders.filter(function (x) { return x.id === id; })[0]; OE = { id: id, items: itemsOf(o0) }; return renderOrders(); }
+    if (a === 'oiClose') { OE = null; return renderOrders(); }
+    if (a === 'oiDel') { syncItems(card); OE.items.splice(+b.closest('.oitem').dataset.i, 1); return renderOrders(); }
+    if (a === 'oiAdd') { syncItems(card); var v = $('.oadd', card).value; if (!v) return toast('追加するメニューを選んでください。', 'err'); OE.items.push({ id: v, qty: 1, opts: [], text: '' }); return renderOrders(); }
+    if (a === 'oiSave') { syncItems(card); if (!OE.items.length) return toast('メニューを1つ以上入れてください。', 'err'); var items = OE.items; if (await act('adminOrderItems', { orderId: id, items: items }, 'メニューを保存しました。')) { OE = null; renderOrders(); } return; }
     if (a === 'date') return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: $('.t', card).value }, '日程を確定しました。');
     if (a === 'memo') return act('adminMemo', { orderId: id, memo: $('.sm', card).value }, 'メモを保存しました。');
     if (a === 'called') return act('adminMark', { orderId: id, to: 'called' }, '受注確定にしました。');

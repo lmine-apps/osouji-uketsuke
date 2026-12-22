@@ -279,3 +279,13 @@ div.f .req { background: var(--red); color: #fff; font-size: 11px; border-radius
 .mvideo { width: 100%; max-width: 320px; aspect-ratio: 9 / 16; border-radius: 12px; background: #e5f4f9; display: block; margin: 8px auto 12px; }
 .msteps { margin: 0; padding-left: 1.3em; }
 .msteps li { margin: 4px 0; }
+
+/* 受付のメニューを直す */
+.oedit { margin-top: 10px; padding: 10px; border: 1px solid var(--line, #dde3ea); border-radius: 10px; background: #f7fafd; }
+.oedit .oitem { padding: 8px 0; border-bottom: 1px solid var(--line, #dde3ea); }
+.oedit .oitem .chk { margin-top: 6px; }
+.oedit .oitem .otx { width: 100%; margin-top: 6px; }
+.oedit .oqty { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; font-size: 14px; }
+.oedit .oqty input { width: 70px; }
+.oedit .oitem .btn { flex: 0 0 auto; width: auto; }
+.oedit .ototal { margin: 10px 0 0; font-size: 15px; }
