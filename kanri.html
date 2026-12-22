@@ -14,7 +14,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -117,9 +117,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=36"></script>
-<script src="core.js?v=36"></script>
-<script src="common.js?v=36"></script>
+<script src="config.js?v=37"></script>
+<script src="core.js?v=37"></script>
+<script src="common.js?v=37"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -212,6 +212,15 @@
       it.opts = [].map.call(el.querySelectorAll('.oo:checked'), function (c) { return c.value; });
     });
   }
+  /* プロラインのチャット一覧を開くボタン。個別のチャットURLはuidから作れないので、一覧を開いて友だち名で探してもらう */
+  var CHAT_LIST = 'https://autosns.jp/chat/#/room/';
+  function chatBtn(uid) { return '<button class="btn chat" data-a="chatList" data-u="' + esc(uid) + '">💬 チャットで連絡する</button>'; }
+  // 友だち名をコピーしてからチャット一覧を開く（一覧の検索欄に貼ればすぐ見つかる）
+  function openChatList(uid) {
+    var c = D.customers.filter(function (x) { return x.uid === uid; })[0], n = c ? String(c['LINE名'] || '') : '';
+    window.open(CHAT_LIST, '_blank', 'noopener');
+    if (n && navigator.clipboard) navigator.clipboard.writeText(n).then(function () { toast('友だち名「' + n + '」をコピーしました。チャットの検索欄に貼ると探せます。'); }, function () {});
+  }
   function orderCard(o) {
     var s = o['状態'], cps = liveCoupons(o.uid), past = pastDone(o.uid, o.id);
     var h = '<div class="card" data-o="' + esc(o.id) + '"><div class="ohead"><b>' + esc(o['氏名']) + ' 様 ' + repBadge(past) + '</b><span class="badge ' + stClass(s) + '">' + esc(s) + '</span></div><dl class="kv">' +
@@ -224,9 +233,11 @@
       (o['作業住所'] ? '<dt>作業住所</dt><dd><b>' + mapLink(o['作業住所']) + '</b></dd>' : '') +
       '<dt>駐車場</dt><dd>' + esc(o['駐車場'] || '—') + '</dd>' +
       (o['メモ'] ? '<dt>要望</dt><dd>' + esc(o['メモ']) + '</dd>' : '') +
-      '<dt>LINE名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
+      '<dt>友だち名</dt><dd>' + esc(o['LINE名'] || '—') + '</dd>' +
+      '<dt>UID</dt><dd class="note">' + esc(o.uid || '—') + '</dd>' +
       (o['使用クーポン'] ? '<dt>クーポン</dt><dd><b style="color:var(--red)">' + esc(o['使用クーポン']) + '　' + yen(o['割引額']) + ' 引き</b></dd>' : '') +
       '<dt>注文日時</dt><dd>' + esc(o['受付日時']) + '</dd></dl>' +
+      '<div class="row tight">' + chatBtn(o.uid) + '</div>' +
       '<div class="smemo"><label>店のメモ<small>（お客様には見えません）</small></label><div class="inline"><textarea class="sm" rows="2" maxlength="500" placeholder="例：12/18に電話済み。20日午後で調整中">' + esc(o['店メモ'] || '') + '</textarea><button class="btn" data-a="memo">メモを保存</button></div></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') h += OE && OE.id === o.id ? itemEditor() : '<div class="row tight"><button class="btn ghost sm" data-a="oiOpen">受注メニューを直す（追加・削除）</button></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
@@ -252,6 +263,7 @@
   $('#orders').addEventListener('click', async function (e) {
     var b = e.target.closest('button[data-a]'); if (!b) return;
     var card = b.closest('.card'), id = card.dataset.o, a = b.dataset.a;
+    if (a === 'chatList') return openChatList(b.dataset.u);
     if (a === 'oiOpen') { var o0 = D.orders.filter(function (x) { return x.id === id; })[0]; OE = { id: id, items: itemsOf(o0) }; return renderOrders(); }
     if (a === 'oiClose') { OE = null; return renderOrders(); }
     if (a === 'oiDel') { syncItems(card); OE.items.splice(+b.closest('.oitem').dataset.i, 1); return renderOrders(); }
@@ -279,9 +291,10 @@
     $('#customers').innerHTML = list.length ? list.map(function (c) {
       var os = D.orders.filter(function (o) { return o.uid === c.uid; }), cps = D.coupons.filter(function (x) { return x.uid === c.uid; });
       var rs = D.reminders.filter(function (r) { return r.uid === c.uid && r['状態'] === '待機'; }), open = openCust === c.uid, dn = pastDone(c.uid, '');
-      var h = '<div class="card" data-u="' + esc(c.uid) + '"><div class="ohead" data-a="toggle" style="cursor:pointer"><b>' + esc(c['氏名'] || '（お名前未登録）') + ' ' + (dn.length ? '<span class="badge rep">実施' + dn.length + '回・前回 ' + esc(sdate(dn[0]['作業日'])) + '</span>' : '<span class="badge first">新規</span>') + '</b><span class="note">LINE名：' + esc(c['LINE名'] || '—') + '　受付 ' + os.length + '件 ' + (open ? '▲' : '▼') + '</span></div>';
+      var h = '<div class="card" data-u="' + esc(c.uid) + '"><div class="ohead" data-a="toggle" style="cursor:pointer"><b>' + esc(c['氏名'] || '（お名前未登録）') + ' ' + (dn.length ? '<span class="badge rep">実施' + dn.length + '回・前回 ' + esc(sdate(dn[0]['作業日'])) + '</span>' : '<span class="badge first">新規</span>') + '</b><span class="note">友だち名：' + esc(c['LINE名'] || '—') + '　受付 ' + os.length + '件 ' + (open ? '▲' : '▼') + '</span></div>';
       if (!open) return h + '</div>';
       h += '<dl class="kv"><dt>電話</dt><dd>' + (c['電話'] ? '<a class="tel" href="tel:' + esc(c['電話']) + '">' + esc(c['電話']) + '</a>' : '—') + '</dd><dt>住所</dt><dd>' + esc(c['住所'] || '—') + '</dd><dt>UID</dt><dd class="note">' + esc(c.uid) + '</dd><dt>初回</dt><dd>' + esc(c['初回日時']) + '</dd></dl>';
+      h += '<div class="row tight">' + chatBtn(c.uid) + '</div>';
       h += '<div class="cat">履歴</div>' + (os.length ? os.map(function (o) { return '<div class="ohead" style="padding:6px 0"><span>' + esc(jdate(o['作業日'] || o['受付日時'])) + '　' + esc(o['メニュー']) + '</span><span class="badge ' + stClass(o['状態']) + '">' + esc(o['状態']) + '</span></div>'; }).join('') : '<p class="note">まだありません。</p>');
       if (rs.length) h += '<div class="cat">次回リマインド</div>' + rs.map(function (r) { return '<div>' + esc(jdate(r['予定日'])) + '　' + esc(r['メニュー名']) + '</div>'; }).join('');
       h += '<div class="cat">クーポン</div>' + (cps.length ? cps.map(function (x) { return '<div class="ohead" style="padding:4px 0"><span>' + esc(x['クーポン名']) + '　' + yen(x['割引額']) + '</span><span class="badge ' + (x['状態'] === '未使用' ? 'fix' : 'cancel') + '">' + esc(x['状態']) + '</span></div>'; }).join('') : '<p class="note">持っていません。</p>');
@@ -291,6 +304,7 @@
   $('#search').addEventListener('input', renderCustomers);
   $('#customers').addEventListener('click', function (e) {
     var t = e.target.closest('[data-a=toggle]'); if (t) { var u = t.closest('.card').dataset.u; openCust = openCust === u ? '' : u; return renderCustomers(); }
+    var cl = e.target.closest('button[data-a=chatList]'); if (cl) return openChatList(cl.dataset.u);
     issueClick(e);
   });
   async function issueClick(e) {
