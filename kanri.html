@@ -14,7 +14,7 @@
 <title>おそうじ受付 管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 </head>
 <body>
 <div id="mockbar" class="mockbar hidden">試作モード（パスコードは 0000。この端末の中だけで動いています）</div>
@@ -117,9 +117,9 @@
 </div>
 
 <datalist id="timeList"><option value="7:00"><option value="7:30"><option value="8:00"><option value="8:30"><option value="9:00"><option value="9:30"><option value="10:00"><option value="10:30"><option value="11:00"><option value="11:30"><option value="12:00"><option value="12:30"><option value="13:00"><option value="13:30"><option value="14:00"><option value="14:30"><option value="15:00"><option value="15:30"><option value="16:00"><option value="16:30"><option value="17:00"><option value="17:30"><option value="18:00"><option value="18:30"><option value="19:00"><option value="19:30"><option value="20:00"><option value="20:30"></datalist>
-<script src="config.js?v=38"></script>
-<script src="core.js?v=38"></script>
-<script src="common.js?v=38"></script>
+<script src="config.js?v=39"></script>
+<script src="core.js?v=39"></script>
+<script src="common.js?v=39"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), mock = !APP_CONFIG.GAS_URL;
@@ -251,7 +251,7 @@
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') h += OE && OE.id === o.id ? itemEditor() : '<div class="row tight"><button class="btn ghost sm" data-a="oiOpen">受注メニューを直す（追加・削除）</button></div>';
     if (s === '仮受付' || s === '受注確定' || s === '日程確定') {
       h += '<label class="chk showdet"><input type="checkbox" class="sd"' + (o['内容表示'] === '×' ? '' : ' checked') + '> お客様の画面に「詳細・予定価格」を表示する</label>';
-      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '">' + timeSel(o['作業時間']) + '<button class="btn primary" data-a="date">' + (s === '日程確定' ? '日程を変更' : '日程を確定') + '</button></div>';
+      h += '<div class="inline"><input type="date" class="d" value="' + esc(o['作業日']) + '">' + timeSel(o['作業時間']) + '<button class="btn primary" data-a="date">' + (s === '日程確定' ? '日時を変更' : '日時を確定') + '</button></div>';
       if (s === '仮受付') h += '<p class="note">日時をアプリに入れない場合は、下の「受注確定」を押してください。</p>';
     }
     h += '<div class="row">';
@@ -280,7 +280,7 @@
     if (a === 'oiDel') { syncItems(card); OE.items.splice(+b.closest('.oitem').dataset.i, 1); return renderOrders(); }
     if (a === 'oiAdd') { syncItems(card); var v = $('.oadd', card).value; if (!v) return toast('追加するメニューを選んでください。', 'err'); OE.items.push({ id: v, qty: 1, opts: [], text: '' }); return renderOrders(); }
     if (a === 'oiSave') { syncItems(card); if (!OE.items.length) return toast('メニューを1つ以上入れてください。', 'err'); var items = OE.items; if (await act('adminOrderItems', { orderId: id, items: items }, 'メニューを保存しました。')) { OE = null; renderOrders(); } return; }
-    if (a === 'date') { var od = D.orders.filter(function (x) { return x.id === id; })[0]; return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: timeVal(card, od ? od['作業時間'] : '') }, '日程を確定しました。'); }
+    if (a === 'date') { var od = D.orders.filter(function (x) { return x.id === id; })[0]; return act('adminSetDate', { orderId: id, date: $('.d', card).value, time: timeVal(card, od ? od['作業時間'] : '') }, '日時を確定しました。'); }
     if (a === 'memo') return act('adminMemo', { orderId: id, memo: $('.sm', card).value }, 'メモを保存しました。');
     if (a === 'called') {
       var on0 = $('.sd', card) ? $('.sd', card).checked : true;
@@ -596,7 +596,13 @@
     showTab(b.dataset.t);
   });
   $('#stores').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && b.dataset.s !== store) { store = b.dataset.s; openCust = ''; load().catch(function (err) { toast(err.message, 'err'); }); } });
-  $('#refresh').onclick = function () { load().then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); }); };
+  // 「更新」：アプリ自体に新しい版が出ていたら画面ごと読み直す（古い画面が残り続けるのを防ぐ）。同じ版ならデータだけ読み直す
+  var APP_VER = 39;
+  $('#refresh').onclick = function () {
+    fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+      var m = /style\.css\?v=(\d+)/.exec(t); if (m && +m[1] !== APP_VER) { location.reload(); return new Promise(function () {}); }
+    }, function () {}).then(function () { return load(); }).then(function () { toast('更新しました。'); }, function (err) { toast(err.message, 'err'); });
+  };
   $('#logout').onclick = function () { try { localStorage.removeItem(KEY); localStorage.removeItem(DKEY); } catch (e) {} location.reload(); };
   setInterval(function () { if (D && document.visibilityState === 'visible' && !document.querySelector('.modal') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) load().catch(function () {}); }, 60000);
 
